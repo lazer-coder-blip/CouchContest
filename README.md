@@ -32,8 +32,10 @@ During an attempt, D-pad up is reserved, so nobody can move the spot.
 
 ## Install
 
-1. Download this repository and copy the folder `mod/CouchContest` into `<ReSkate>/Mods/`, so you get
-   `<ReSkate>/Mods/CouchContest/reskate-plugin.json`. Keep the folder name without a dash.
+1. Download `CouchContest-<version>.zip` from the
+   [latest release](https://github.com/lazer-coder-blip/CouchContest/releases/latest) and unzip it into
+   `<ReSkate>/Mods/`, so you get `<ReSkate>/Mods/CouchContest/reskate-plugin.json`. Keep the folder name
+   without a dash.
 2. Start the game. ReSkate asks once whether the plugin may have its permissions: overlay, trick and skater
    events, marker events, input, storage, sound, and world raycasts to find the spot's obstacle. Allow them.
 
@@ -69,6 +71,7 @@ During an attempt, D-pad up is reserved, so nobody can move the spot.
   Lua 5.4, because the simulation needs it.
 - `lua test/sim.lua` runs a simulation against a mocked `reskate` API.
 - `./install.sh` checks every module and copies the package to `$RESKATE_DIR/Mods/CouchContest`.
+- `tools/package.sh` runs the checks and builds `dist/CouchContest-<version>.zip` for a release.
 - The developer notes are in German: `docs/entwicklung.md`. The roadmap is in `PLAN.md`.
 
 ## License

@@ -101,6 +101,8 @@ Deutsche Entwickler-Doku. Für Spieler: `README.md` (englisch). Ausbauplan: `PLA
   - `audio.lua`, `console.lua`.
 - `test/sim.lua`: Simulation mit nachgebauter `reskate`-API: `lua test/sim.lua`.
 - `install.sh`: prüft alle Module mit `luac -p` und kopiert nach `$RESKATE_DIR/Mods/CouchContest`.
+- `tools/package.sh`: prüft Module und Simulation, baut `dist/CouchContest-<version>.zip` (Ordner
+  `CouchContest/` zum Entpacken nach `Mods/`). Release: `gh release create v<version> dist/...zip`.
 
 ## Verwendete ReSkate-API
 
