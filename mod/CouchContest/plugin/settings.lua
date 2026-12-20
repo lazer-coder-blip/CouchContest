@@ -1,0 +1,64 @@
+-- Couch Contest – Einstellungen: Standardwerte, Laden/Speichern, Spielernamen.
+local C = require("ctx")
+
+local CFG_KEY = "couchcontest_config"
+local OLD_CFG_KEY = "regale_config"   -- Vorgänger "Regale": Einstellungen einmal übernehmen
+
+---------------------------------------------------------------------------------------------------
+-- Einstellungen (gespeichert über reskate.storage)
+---------------------------------------------------------------------------------------------------
+local TIME_CHOICES = {0, 30, 45, 60, 90, 120, 180, 300}   -- Sekunden je Versuch, 0 = ohne Zeit
+
+local cfg = {
+    enabled = true,       -- Couch Contest an (aus = kein Overlay, keine Regeln, nur Select-Doppeltipp)
+    players = 2,          -- Anzahl Spieler (1..8)
+    rounds = 5,           -- Anzahl Runden, 0 = endlos
+    attempts = 3,         -- Versuche je Spieler und Runde (1..9)
+    time = 60,            -- Sekunden je Versuch, 0 = ohne Zeit
+    reset = "marker",     -- zurück zum Start: "marker" (Spiel springt zum Session-Marker),
+                          -- "teleport" (Plugin setzt den Skater) oder "off"
+    names = {},           -- eigene Namen, sonst "Player N"
+    multiplier = true,    -- Line-Wert = Punkte x Multiplikator (sonst nur die Punkte)
+    count_bailed = true,  -- Line, in der man stürzt, zählt bis zum Sturz (nur per Konsole änderbar)
+    sound = true,         -- Soundeffekte
+    hidden = false,       -- Punktetafel ausgeblendet
+    fps = false,          -- Bildrate anzeigen
+}
+
+local function load_cfg()
+    local ok, saved = pcall(reskate.storage.get, CFG_KEY)
+    if not ok or type(saved) ~= "table" then
+        ok, saved = pcall(reskate.storage.get, OLD_CFG_KEY)
+        if not ok or type(saved) ~= "table" then return end
+    end
+    if type(saved.players) == "number" then cfg.players = math.clamp(math.floor(saved.players), 1, 8) end
+    if type(saved.rounds) == "number" then cfg.rounds = math.clamp(math.floor(saved.rounds), 0, 99) end
+    if type(saved.attempts) == "number" then cfg.attempts = math.clamp(math.floor(saved.attempts), 1, 9) end
+    if type(saved.time) == "number" then cfg.time = math.clamp(math.floor(saved.time), 0, 600) end
+    if type(saved.names) == "table" then
+        cfg.names = {}
+        for i, n in ipairs(saved.names) do
+            if type(n) == "string" and i <= 8 then cfg.names[i] = string.sub(n, 1, 16) end
+        end
+    end
+    if saved.reset == "marker" or saved.reset == "teleport" or saved.reset == "off" then cfg.reset = saved.reset end
+    for _, key in ipairs({"enabled", "multiplier", "sound", "hidden", "fps"}) do
+        if type(saved[key]) == "boolean" then cfg[key] = saved[key] end
+    end
+end
+
+local function save_cfg()
+    pcall(reskate.storage.set, CFG_KEY, cfg)
+end
+
+local function name_of(p)
+    local n = cfg.names[p]
+    if n and n ~= "" then return n end
+    return "Player " .. p
+end
+
+C.TIME_CHOICES = TIME_CHOICES
+C.cfg = cfg
+C.load_cfg = load_cfg
+C.name_of = name_of
+C.save_cfg = save_cfg

@@ -1,0 +1,18 @@
+{
+    "api": 1,
+    "entry": "plugin/main.lua",
+    "side": "client",
+    "permissions": [
+        "overlay",
+        "events.tricks",
+        "events.skater",
+        "marker.read",
+        "input",
+        "console",
+        "storage",
+        "skater.read",
+        "skater.teleport",
+        "audio",
+        "input.write"
+    ]
+}
