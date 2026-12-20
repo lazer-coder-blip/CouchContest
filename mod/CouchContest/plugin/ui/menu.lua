@@ -27,11 +27,31 @@ local function change_attempts(delta)
     C.save_cfg()
 end
 
-local function change_time(delta)
+-- nächster Wert aus einer Liste (läuft im Kreis), ausgehend vom größten Eintrag <= current
+local function step_choice(list, current, delta)
     local idx = 1
-    for i, v in ipairs(C.TIME_CHOICES) do if v <= cfg.time then idx = i end end
-    idx = (idx - 1 + delta) % #C.TIME_CHOICES + 1
-    cfg.time = C.TIME_CHOICES[idx]
+    for i, v in ipairs(list) do if v <= current then idx = i end end
+    return list[(idx - 1 + delta) % #list + 1]
+end
+
+-- Zeit des eingestellten Modus
+local function change_time(delta)
+    local key = cfg.mode == "spot" and "spot_time" or "time"
+    cfg[key] = step_choice(C.TIME_CHOICES, cfg[key], delta)
+    C.save_cfg()
+end
+
+local function change_radius(delta)
+    if C.running() then return end
+    cfg.radius = step_choice(C.RADIUS_CHOICES, cfg.radius, delta)
+    C.save_cfg()
+end
+
+local function change_mode(delta)
+    if C.running() then return end
+    local idx = 1
+    for i, m in ipairs(C.MODES) do if m == cfg.mode then idx = i end end
+    cfg.mode = C.MODES[(idx - 1 + delta) % #C.MODES + 1]
     C.save_cfg()
 end
 
@@ -55,10 +75,19 @@ local function skip()
     end
 end
 
+-- Battle abbrechen: alles verschwindet aus dem HUD
 local function stop_game()
-    C.set_phase("setup")
-    G.scores = {}
-    G.attempt_end = nil
+    C.set_phase("idle")
+    G.attempt_end, G.spot, G.inject_at, G.await_return = nil, nil, nil, false
+    C.reset_line()
+    reskate.log("Couch Contest: battle ended")
+end
+
+-- Ergebnis des letzten Battles noch einmal zeigen
+local function show_last()
+    if not G.battle_done then return end
+    C.set_phase("over")
+    G.fx.win = C.now() - 7000   -- ohne Konfetti und Fanfare
 end
 
 local function toggle_hidden()
@@ -91,26 +120,31 @@ end
 local function menu_items()
     local items = {}
     if C.running() then
-        table.insert(items, {id = "skip", label = "Skip turn"})
-        table.insert(items, {id = "stop", label = "End game"})
+        if G.phase == "ready" or G.phase == "countdown" or G.phase == "playing" then
+            table.insert(items, {id = "skip", label = "Skip turn"})
+        end
+        table.insert(items, {id = "stop", label = "End battle"})
     else
-        table.insert(items, {id = "start", label = G.phase == "over" and "New game" or "Start"})
+        table.insert(items, {id = "start", label = "Start battle"})
+        table.insert(items, {id = "mode", label = "Mode", value = C.MODE_NAMES[cfg.mode]})
         table.insert(items, {id = "players", label = "Players", value = tostring(cfg.players)})
         table.insert(items, {id = "rounds", label = "Rounds", value = cfg.rounds > 0 and tostring(cfg.rounds) or "Endless"})
         table.insert(items, {id = "attempts", label = "Attempts", value = tostring(cfg.attempts)})
+        if cfg.mode == "spot" then
+            table.insert(items, {id = "radius", label = "Spot size", value = string.format("%d m", cfg.radius)})
+        end
     end
-    table.insert(items, {id = "time", label = "Time", value = time_label(cfg.time)})
+    table.insert(items, {id = "time", label = "Time", value = time_label(C.attempt_time())})
     for p = 1, cfg.players do
         local n = cfg.names[p]
         table.insert(items, {id = "name", player = p, label = "Player " .. p,
             value = (n and n ~= "") and n or "Rename", quiet = not (n and n ~= "")})
     end
-    local reset_names = {marker = "Marker", teleport = "Teleport", off = "Off"}
-    table.insert(items, {id = "reset", label = "Return to start", value = reset_names[cfg.reset]})
     table.insert(items, {id = "multi", label = "Multiplier", value = cfg.multiplier and "On" or "Off"})
     table.insert(items, {id = "sound", label = "Sound", value = cfg.sound and "On" or "Off"})
     table.insert(items, {id = "hidden", label = "Scoreboard", value = cfg.hidden and "Off" or "On"})
     table.insert(items, {id = "fps", label = "Frame rate", value = cfg.fps and "On" or "Off"})
+    if G.battle_done and not C.running() then table.insert(items, {id = "last", label = "Last battle"}) end
     table.insert(items, {id = "off", label = "Turn off Couch Contest"})
     return items
 end
@@ -130,7 +164,7 @@ end
 local function set_enabled(on)
     cfg.enabled = on
     C.save_cfg()
-    G.note, G.fx.note = on and "Couch Contest on" or "Couch Contest off", C.now()
+    G.note, G.note_ms, G.fx.note = on and "Couch Contest on" or "Couch Contest off", nil, C.now()
     if not on then
         if G.phase == "playing" or G.phase == "countdown" then
             G.next_player, G.next_round, G.next_attempt = G.current, G.round, G.attempt
@@ -145,9 +179,12 @@ end
 
 local function menu_activate(item, dir)
     local id = item.id
-    if id == "start" then C.start_game(); close_menu()
+    if id == "start" then if dir == 0 then C.start_game(); close_menu() end
     elseif id == "skip" then skip(); close_menu()
     elseif id == "stop" then stop_game(); M.focus = 1
+    elseif id == "mode" then change_mode(dir == 0 and 1 or dir)
+    elseif id == "radius" then change_radius(dir == 0 and 1 or dir)
+    elseif id == "last" then if dir == 0 then show_last(); close_menu() end
     elseif id == "players" then change_players(dir)
     elseif id == "rounds" then change_rounds(dir)
     elseif id == "attempts" then change_attempts(dir == 0 and 1 or dir)
@@ -157,12 +194,6 @@ local function menu_activate(item, dir)
             -- leeres Feld; B bricht ab und lässt den alten Namen stehen
             M.kb = {player = item.player, text = "", row = 1, col = 1}
         end
-    elseif id == "reset" then
-        local order = {"marker", "teleport", "off"}
-        local idx = 1
-        for i, v in ipairs(order) do if v == cfg.reset then idx = i end end
-        cfg.reset = order[(idx - 1 + (dir == 0 and 1 or dir)) % #order + 1]
-        C.save_cfg()
     elseif id == "multi" then cfg.multiplier = not cfg.multiplier; C.save_cfg()
     elseif id == "sound" then cfg.sound = not cfg.sound; C.save_cfg(); C.sfx("ready")
     elseif id == "hidden" then toggle_hidden()

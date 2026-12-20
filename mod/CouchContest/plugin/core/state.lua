@@ -4,20 +4,30 @@ local C = require("ctx")
 ---------------------------------------------------------------------------------------------------
 -- Spielzustand
 ---------------------------------------------------------------------------------------------------
--- phase: "setup"     noch nicht gestartet
+-- phase: "idle"      kein Battle: nichts im HUD, nur der Select-Doppeltipp (Menü) ist aktiv
+--        "pick"      ein Spieler wählt den Spot: fährt frei herum und setzt den Session-Marker
 --        "ready"     Karte "wer ist dran", wartet auf A (Spiel bekommt keine Eingaben)
---        "countdown" kurze Pause nach A, damit ein Teleport ankommt, dann "Go"
+--        "countdown" kurze Pause nach A, bis das Spiel zum Marker gesprungen ist, dann "Go"
 --        "playing"   ein Versuch läuft
---        "over"      Ergebnis
+--        "round_end" Rundensieger wird gezeigt, danach wählt er den nächsten Spot
+--        "over"      Ergebnis, verschwindet nach OVER_MS oder mit A
 local G = {
-    phase = "setup",
+    phase = "idle",
     round = 1,
     current = 1,
     attempt = 1,       -- Versuch des Spielers in dieser Runde
     slot = 0,          -- Platz in der Reihenfolge der Runde (0 = Startspieler)
-    starter = 1,       -- wer diese Runde beginnt (zufällig gezogen)
+    starter = 1,       -- wer diese Runde beginnt (der Spieler, der den Spot gewählt hat)
+    picker = 1,        -- wer den Spot wählt bzw. gewählt hat
+    spot = nil,        -- Position des Spots (Session-Marker der Runde)
+    round_winner = nil, -- Sieger der zuletzt beendeten Runde
+    best_at = {},      -- best_at[spieler] = wann sein Rundenwert zuletzt stieg (Gleichstand: früher gewinnt)
+    battle_done = false, -- es gibt ein Ergebnis zum erneuten Ansehen ("Last battle")
+    -- Spot Battle: wo die laufende Kombo begann und ob sie zählt
+    combo_start = nil, -- Position des ersten Tricks der Kombo (trick_started)
+    combo_ok = false,  -- die laufende Kombo begann am Spot
     next_player = 1, next_round = 1, next_attempt = 1, next_slot = 0, next_starter = 1,
-    shuffle = false,   -- Karte zeigt die Auslosung des Startspielers
+    shuffle = false,   -- Spot-Wahl in Runde 1: Auslosung, wer wählt
     shuffle_sounded = false,
     inject_at = nil,   -- ab wann das Plugin für das Spiel kurz D-pad oben drückt (zum Marker springen)
     last_pause_at = -1e9, -- letzter Aufruf von game_buttons mit pause (Spiel ignoriert danach 0,5 s alles)
@@ -36,7 +46,7 @@ local G = {
     off_since = nil,   -- seit wann der Skater nicht auf dem Board ist
     -- Ablauf
     phase_at = 0,      -- wann die aktuelle Phase begann (ms)
-    reason = "",       -- warum der letzte Versuch endete: start, bail, off, marker, time, skip, resume
+    reason = "",       -- warum der letzte Versuch endete: spot, landed, bail, off, marker, time, skip, resume
     last_value = 0,    -- Line-Wert des gerade beendeten Versuchs
     new_best = false,  -- der Versuch hat den Rundenbestwert des Spielers verbessert
     waiting_bail = false,
@@ -58,8 +68,10 @@ local INJECT_MS = 150          -- D-pad oben so kurz tippen (lang halten setzt e
 local PAUSE_MS = 600           -- game_buttons(pause) sperrt alle Eingaben 0,5 s: so lange vorher warten
 local SHUFFLE_MS = 750         -- Auslosung des Startspielers auf der Karte
 local OFF_BOARD_MS = 400       -- so lange vom Board = Versuch vorbei
-local HOME_NEAR_M = 4          -- näher dran: kein Teleport nötig
-local HOME_FAR_M = 400         -- weiter weg: anderer Level, Startpunkt neu setzen
+local HOME_NEAR_M = 4          -- näher dran: kein Rücksprung nötig
+local ROUND_END_MS = 3500      -- so lange steht der Rundensieger, bevor er den Spot wählt
+local OVER_MS = 12000          -- so lange steht das Ergebnis, dann verschwindet alles
+local MISS_MS = 1800           -- Hinweis "start at the spot" nach einer Kombo abseits
 
 local function now() return reskate.time.now() end
 
@@ -83,20 +95,25 @@ end
 
 local function reset_line()
     G.line_peak, G.line_live, G.line_lost = 0, false, false
+    G.combo_start, G.combo_ok = nil, false
 end
 
 local function set_phase(ph)
     G.phase, G.phase_at = ph, now()
 end
 
+-- Ein Battle läuft (auch während Spot-Wahl und Rundenende)
 local function running()
-    return G.phase == "ready" or G.phase == "countdown" or G.phase == "playing"
+    return G.phase == "pick" or G.phase == "ready" or G.phase == "countdown" or G.phase == "playing"
+        or G.phase == "round_end"
 end
 
 C.BAIL_WAIT_MS = BAIL_WAIT_MS
 C.G = G
 C.GO_DELAY_MS = GO_DELAY_MS
-C.HOME_FAR_M = HOME_FAR_M
+C.MISS_MS = MISS_MS
+C.OVER_MS = OVER_MS
+C.ROUND_END_MS = ROUND_END_MS
 C.HOME_NEAR_M = HOME_NEAR_M
 C.INJECT_MS = INJECT_MS
 C.OFF_BOARD_MS = OFF_BOARD_MS

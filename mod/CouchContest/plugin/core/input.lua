@@ -174,6 +174,12 @@ local function pad_tick()
         end
     end
 
+    -- Ergebnis: A schließt es (das Plugin verschwindet aus dem HUD)
+    if G.phase == "over" and t - G.phase_at >= 1500 and pressed("a") then
+        C.set_phase("idle")
+        pad.swallow = t + 150
+    end
+
     if t < pad.swallow then
         write_pad(nil)
         set_game_buttons(HIDE_ALL, 0, false)
@@ -189,7 +195,10 @@ local function pad_tick()
         write_pad(bits)
     else
         write_pad(nil)
-        set_game_buttons(BTN.back, 0, false)
+        -- Während eines Versuchs ist D-pad oben gesperrt: halten würde den Marker (den Spot) versetzen,
+        -- tippen den Versuch abbrechen. Den Rücksprung löst das Plugin selbst aus.
+        local guard = cfg.enabled and (G.phase == "playing" or G.phase == "countdown")
+        set_game_buttons(guard and (BTN.back + BTN.up) or BTN.back, 0, false)
     end
 end
 

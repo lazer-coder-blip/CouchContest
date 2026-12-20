@@ -20,14 +20,22 @@ reskate.console.command("contest", "Couch Contest: local battles on one controll
         if args[3] then cfg.rounds = math.clamp(math.floor(tonumber(args[3]) or cfg.rounds), 0, 99) end
         C.save_cfg()
         C.start_game()
-        reskate.console.print(string.format("Couch Contest started: %d players, %s.", cfg.players,
-            cfg.rounds > 0 and (cfg.rounds .. " rounds") or "endless"))
+        reskate.console.print(string.format("%s started: %d %s, %s.", C.MODE_NAMES[cfg.mode], cfg.players,
+            cfg.players == 1 and "player" or "players",
+            cfg.rounds == 1 and "1 round" or (cfg.rounds > 0 and (cfg.rounds .. " rounds") or "endless")))
+    elseif sub == "mode" then
+        if (args[2] == "line" or args[2] == "spot") and not C.running() then cfg.mode = args[2]; C.save_cfg() end
+        reskate.console.print("Mode: " .. C.MODE_NAMES[cfg.mode])
+    elseif sub == "radius" then
+        local v = tonumber(args[2])
+        if v and not C.running() then cfg.radius = math.clamp(v, 2, 30); C.save_cfg() end
+        reskate.console.print(string.format("Spot size: %g m", cfg.radius))
     elseif sub == "on" or sub == "off" then
         C.set_enabled(sub == "on")
     elseif sub == "names" or sub == "namen" then
         cfg.names = {}
         for i = 2, #args do cfg.names[i - 1] = string.sub(args[i], 1, 16) end
-        if #args > 1 and G.phase == "setup" then cfg.players = math.clamp(#args - 1, 1, 8) end
+        if #args > 1 and not C.running() then cfg.players = math.clamp(#args - 1, 1, 8) end
         C.save_cfg()
         reskate.console.print("Names set.")
     elseif sub == "players" or sub == "spieler" then
@@ -38,17 +46,15 @@ reskate.console.command("contest", "Couch Contest: local battles on one controll
         C.change_attempts((math.floor(tonumber(args[2]) or cfg.attempts)) - cfg.attempts)
         reskate.console.print("Attempts: " .. cfg.attempts)
     elseif sub == "time" then
-        cfg.time = math.clamp(math.floor(tonumber(args[2]) or cfg.time), 0, 600)
+        local key = cfg.mode == "spot" and "spot_time" or "time"
+        cfg[key] = math.clamp(math.floor(tonumber(args[2]) or cfg[key]), 0, 600)
         C.save_cfg()
-        reskate.console.print("Time: " .. C.time_label(cfg.time))
-    elseif sub == "return" then
-        if args[2] == "marker" or args[2] == "teleport" or args[2] == "off" then cfg.reset = args[2]; C.save_cfg() end
-        reskate.console.print("Return to start: " .. cfg.reset)
+        reskate.console.print(C.MODE_NAMES[cfg.mode] .. " time: " .. C.time_label(cfg[key]))
     elseif sub == "skip" then
         C.skip()
     elseif sub == "stop" or sub == "reset" then
         C.stop_game()
-        reskate.console.print("Couch Contest reset.")
+        reskate.console.print("Battle ended.")
     elseif sub == "multi" then
         local v = onoff(args[2]); if v ~= nil then cfg.multiplier = v; C.save_cfg() end
         reskate.console.print("Multiplier: " .. (cfg.multiplier and "on" or "off"))
@@ -67,26 +73,28 @@ reskate.console.command("contest", "Couch Contest: local battles on one controll
         reskate.console.print("Frame rate: " .. (cfg.fps and "on" or "off"))
     elseif sub == "status" then
         local ok, st = pcall(reskate.skater.state)
-        reskate.console.print(string.format("%s, phase %s, round %d, up: %s, attempt %d, HUD line %s, skater %s, start point: %s",
-            cfg.enabled and "on" or "off", G.phase, G.round, C.name_of(G.current), G.attempt, C.fmt(G.live_value),
-            tostring(ok and st or "?"), G.home and "set" or "none"))
+        local dist = C.spot_distance()
+        reskate.console.print(string.format("%s, %s, phase %s, round %d, up: %s, attempt %d, HUD line %s, skater %s, spot: %s",
+            cfg.enabled and "on" or "off", C.MODE_NAMES[cfg.mode], G.phase, G.round, C.name_of(G.current), G.attempt,
+            C.fmt(G.live_value), tostring(ok and st or "?"), dist and string.format("%.1f m away", dist) or "none"))
     else
-        reskate.console.print("contest start [players] [rounds] | on | off | names A B C | players N | rounds N (0 = endless)")
-        reskate.console.print("contest attempts N | time S (0 = off) | return marker|teleport|off | skip | reset | sound | hide | fps | status")
+        reskate.console.print("contest start [players] [rounds] | mode line|spot | on | off | names A B C | players N | rounds N (0 = endless)")
+        reskate.console.print("contest attempts N | time S (0 = off) | radius M | skip | reset | sound | hide | fps | status")
         reskate.console.print("contest multi on|off | bailcount on|off (line up to a bail counts, default on)")
     end
 end, {
-    {name = "start", args = "[players] [rounds]", help = "Start a game"},
+    {name = "start", args = "[players] [rounds]", help = "Start a battle"},
+    {name = "mode", args = "line|spot", help = "Line Battle or Spot Battle"},
+    {name = "radius", args = "<metres>", help = "Spot Battle: how close to the spot a combo must start"},
     {name = "on", args = "", help = "Turn Couch Contest on"},
     {name = "off", args = "", help = "Turn Couch Contest off"},
     {name = "names", args = "<name> ...", help = "Set player names"},
     {name = "players", args = "<n>", help = "Number of players (1-8)"},
     {name = "rounds", args = "<n>", help = "Rounds (0 = endless)"},
     {name = "attempts", args = "<n>", help = "Attempts per player and round (1-9)"},
-    {name = "time", args = "<seconds>", help = "Time per attempt (0 = off)"},
-    {name = "return", args = "marker|teleport|off", help = "How to return to the start before each attempt"},
+    {name = "time", args = "<seconds>", help = "Time per attempt in the current mode (0 = off)"},
     {name = "skip", args = "", help = "Skip the turn"},
-    {name = "reset", args = "", help = "End the game"},
+    {name = "reset", args = "", help = "End the battle"},
     {name = "multi", args = "on|off", help = "Count the multiplier"},
     {name = "bailcount", args = "on|off", help = "Count bailed lines"},
     {name = "sound", args = "[on|off]", help = "Sound effects"},

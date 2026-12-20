@@ -21,7 +21,11 @@ local function draw_card(d, k, W, H)
     local who, pts = C.name_of(G.last_player), C.fmt(G.last_value)
     local scored = G.last_value > 0
     local what, colour
-    if G.reason == "start" or G.reason == "resume" then what, colour = C.round_label(G.next_round), T.text
+    if G.reason == "spot" then
+        what, colour = cfg.mode == "spot" and "Spot set" or "Line start set", T.label
+    elseif G.reason == "start" or G.reason == "resume" then what, colour = C.round_label(G.next_round), T.text
+    elseif G.reason == "landed" then what, colour = scored and (who .. " landed " .. pts) or (who .. " scored nothing"), T.text
+    elseif G.reason == "broken" then what, colour = scored and (who .. " lost the line at " .. pts) or (who .. " lost the line"), T.danger
     elseif G.reason == "bail" then what, colour = who .. (scored and (" bailed with " .. pts) or " bailed"), T.danger
     elseif G.reason == "off" then what, colour = who .. (scored and (" stepped off with " .. pts) or " stepped off"), T.danger
     elseif G.reason == "time" then what, colour = scored and (who .. " ran out of time with " .. pts) or (who .. " ran out of time"), T.danger
@@ -54,8 +58,7 @@ local function draw_card(d, k, W, H)
     C.text(d, mid, name_y + (54 - nsize) * k * 0.5, name, nsize, ncol, "centre", T.display)
 
     local sub
-    if G.shuffle and t >= C.SHUFFLE_MS then sub = "STARTS THIS ROUND"
-    elseif G.shuffle then sub = ""
+    if G.reason == "spot" then sub = "SKATES FIRST"
     elseif cfg.attempts > 1 then sub = string.format("TRY %d/%d", G.next_attempt, cfg.attempts)
     else sub = "IS UP" end
     C.text(d, mid, name_y + 78 * k, sub, 18, C.alpha(T.label, enter), "centre", T.display)
@@ -64,6 +67,74 @@ local function draw_card(d, k, W, H)
         local a = 0.55 + 0.45 * math.abs(math.sin(C.now() * 0.004))
         C.text(d, mid, name_y + 112 * k, "Press A to drop in", 19, C.alpha(T.text, a), "centre", T.display)
     end
+end
+
+-- Spot-Wahl: wer wählt (Runde 1 ausgelost), und wie. Nach ein paar Sekunden schrumpft die Karte zu
+-- einer Zeile oben, damit der Wählende frei fahren und sehen kann.
+local PICK_FULL_MS = 4000
+local function draw_pick(d, k, W, H)
+    local t = C.now() - G.phase_at
+    local cx = W / 2
+    local verb = cfg.mode == "spot" and "PICKS THE SPOT" or "PICKS THE LINE"
+    local hint = "Hold D-pad up to set your session marker"
+    local settle = G.shuffle and C.SHUFFLE_MS or 60
+    local name = C.name_of(G.picker)
+    if t > PICK_FULL_MS + 400 then
+        -- kompakt: eine Zeile oben in der Mitte (Kompass und Ortsname stehen darüber frei)
+        local a = 0.75 + 0.25 * math.abs(math.sin(C.now() * 0.003))
+        C.text(d, cx, H * 0.24, name .. " " .. string.lower(verb), 22, T.text, "centre", T.display)
+        C.text(d, cx, H * 0.24 + 30 * k, hint, 16, C.alpha(T.text, a * 0.8), "centre", T.body)
+        return
+    end
+    local fade = 1 - math.clamp((t - PICK_FULL_MS) / 400, 0, 1)
+    local enter = C.out_cubic(t / 260) * fade
+    local y0 = H * 0.27 + (1 - enter) * 24 * k
+    local top
+    if G.reason == "level" then top = "New level, new spot"
+    elseif G.reason == "round" then top = C.round_label(G.round)
+    else top = C.MODE_NAMES[cfg.mode] end
+    C.text(d, cx, y0, top, 20, C.alpha(T.text, enter), "centre", T.display)
+    local name_y = y0 + 32 * k
+    local ncol, nsize = T.text, 54
+    if G.shuffle and t < C.SHUFFLE_MS then
+        local step = math.floor(t / (60 + t * 0.12))
+        name, ncol, nsize = C.name_of((G.picker + step) % cfg.players + 1), C.alpha(T.muted, enter), 48
+    else
+        local pop = C.out_back((t - settle) / 380)
+        nsize = C.sz(54 * (0.8 + 0.2 * pop))
+        ncol = C.alpha(T.text, math.clamp((t - settle) / 180, 0, 1) * fade)
+        local w = C.text_width(d, name, 54, T.display)
+        C.brush(d, k, cx - w / 2 - 10 * k, cx + w / 2 + 10 * k, name_y + 58 * k, 10 * k,
+            C.out_cubic((t - settle - 120) / 300), 0.95 * fade)
+    end
+    C.text(d, cx, name_y + (54 - nsize) * k * 0.5, name, nsize, ncol, "centre", T.display)
+    if not (G.shuffle and t < C.SHUFFLE_MS) then
+        C.text(d, cx, name_y + 78 * k, verb, 18, C.alpha(T.label, enter), "centre", T.display)
+        C.text(d, cx, name_y + 112 * k, hint, 19, C.alpha(T.text, enter), "centre", T.display)
+    end
+end
+
+-- Rundenende: Sieger der Runde mit Wert, danach wählt er den nächsten Spot
+local function draw_round_end(d, k, W, H)
+    local t = C.now() - G.phase_at
+    local enter = C.out_cubic(t / 300)
+    local cx = W / 2
+    local y0 = H * 0.27 + (1 - enter) * 24 * k
+    C.text(d, cx, y0, string.format("ROUND %d", G.round), 18, C.alpha(T.label, enter), "centre", T.display)
+    local scored = (G.round_value or 0) > 0
+    local title = scored and (C.name_of(G.round_winner) .. " takes it") or "Nobody scored"
+    local pop = C.out_back((t - 100) / 420)
+    local size = C.sz(54 * (0.8 + 0.2 * pop))
+    C.text(d, cx, y0 + 28 * k + (54 - size) * k * 0.5, title, size,
+        C.alpha(T.text, math.clamp((t - 100) / 180, 0, 1)), "centre", T.display)
+    local w = C.text_width(d, title, 54, T.display)
+    C.brush(d, k, cx - w / 2 - 10 * k, cx + w / 2 + 10 * k, y0 + 88 * k, 10 * k, C.out_cubic((t - 250) / 320))
+    if scored then
+        C.text(d, cx, y0 + 108 * k, C.fmt(G.round_value), 26, C.alpha(T.text, enter), "centre", T.figure)
+    end
+    local next_up = C.name_of(G.round_winner or G.picker)
+    C.text(d, cx, y0 + 146 * k, next_up .. " picks the next " .. (cfg.mode == "spot" and "spot" or "line"),
+        18, C.alpha(T.label, enter), "centre", T.display)
 end
 
 -- "GO" beim Start eines Versuchs
@@ -116,12 +187,20 @@ local function draw_results(d, k, W, H)
     if t < CONFETTI_MS then draw_confetti(d, k, W, H, t) end
     local order = {}
     for p = 1, cfg.players do table.insert(order, p) end
-    table.sort(order, function(a, b) return C.total_of(a) > C.total_of(b) end)
+    local wins = G.round_wins or {}
+    table.sort(order, function(a, b)
+        local ta, tb = C.total_of(a), C.total_of(b)
+        if ta ~= tb then return ta > tb end
+        if (wins[a] or 0) ~= (wins[b] or 0) then return (wins[a] or 0) > (wins[b] or 0) end
+        return a < b
+    end)
     local cx = W / 2
     local enter = C.out_cubic(t / 320)
     local y0 = H * 0.25 + (1 - enter) * 30 * k
-    C.text(d, cx, y0, "FINAL", 18, C.alpha(T.label, enter), "centre", T.display)
-    local title = C.name_of(order[1]) .. " wins"
+    C.text(d, cx, y0, string.upper(C.MODE_NAMES[cfg.mode]), 18, C.alpha(T.label, enter), "centre", T.display)
+    local first, second = order[1], order[2]
+    local draw = second and C.total_of(first) == C.total_of(second) and (wins[first] or 0) == (wins[second] or 0)
+    local title = draw and "It's a draw" or (C.name_of(first) .. " wins")
     local pop = C.out_back((t - 150) / 500)
     local size = C.sz(54 * (0.75 + 0.25 * pop))
     C.text(d, cx, y0 + 28 * k + (54 - size) * k * 0.5, title, size,
@@ -136,12 +215,19 @@ local function draw_results(d, k, W, H)
             local colour = C.alpha(i == 1 and T.text or T.muted, a)
             C.text(d, cx - w / 2, y, tostring(i), 22, C.alpha(T.label, a), "left", T.display)
             C.text(d, cx - w / 2 + 32 * k, y, C.name_of(p), 22, colour, "left", T.display)
+            local n = wins[p] or 0
+            if n > 0 then
+                C.text(d, cx + w / 2 - 110 * k, y + 3 * k, n == 1 and "1 round" or (n .. " rounds"), 16,
+                    C.alpha(T.label, a), "right", T.display)
+            end
             C.text(d, cx + w / 2, y, C.fmt(C.total_of(p)), 22, colour, "right", T.figure)
         end
     end
-    C.text(d, cx, y0 + 132 * k + #order * 34 * k, "Double-tap select for a new game", 15, T.muted, "centre", T.body)
+    C.text(d, cx, y0 + 132 * k + #order * 34 * k, "Press A to close", 15, T.muted, "centre", T.body)
 end
 
 C.draw_card = draw_card
 C.draw_go = draw_go
+C.draw_pick = draw_pick
+C.draw_round_end = draw_round_end
 C.draw_results = draw_results

@@ -78,10 +78,20 @@ reskate.on("draw", function(d)
     local k = H / 1080
     if not cfg.enabled then C.draw_note(d, k, W, H); return end
     C.draw_edge_flash(d, k, W, H)
-    if not cfg.hidden and not (G.fx.note and C.now() - G.fx.note < 1800) then C.draw_stack(d, k, W, H) end
+    local ph = G.phase
+    -- Außerhalb eines Battles ist das HUD frei (nur Hinweise und das Menü)
+    if C.running() then
+        C.draw_spot(d, k)
+        if not cfg.hidden and not (G.fx.note and C.now() - G.fx.note < (G.note_ms or 1800)) then
+            C.draw_stack(d, k, W, H)
+            C.draw_miss(d, k, W, H)
+        end
+    end
     if not M.open then
-        if G.phase == "ready" then C.draw_card(d, k, W, H)
-        elseif G.phase == "over" then C.draw_results(d, k, W, H) end
+        if ph == "ready" then C.draw_card(d, k, W, H)
+        elseif ph == "pick" then C.draw_pick(d, k, W, H)
+        elseif ph == "round_end" then C.draw_round_end(d, k, W, H)
+        elseif ph == "over" then C.draw_results(d, k, W, H) end
         C.draw_go(d, k, W, H)
     end
     C.draw_note(d, k, W, H)
@@ -96,6 +106,9 @@ for _, path in pairs(C.SFX) do
         if not ok then reskate.log("Couch Contest: sound " .. path .. " not loaded: " .. tostring(why), "warn") end
     end)
 end
+
+-- Einmal beim Laden zeigen, wie man an das Menü kommt
+if cfg.enabled then G.note, G.note_ms, G.fx.note = "Couch Contest: double-tap select", 6000, C.now() end
 
 reskate.log("Couch Contest loaded")
 

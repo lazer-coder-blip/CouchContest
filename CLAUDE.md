@@ -2,10 +2,11 @@
 
 - ReSkate-Plugin in Luau, in Modulen unter `mod/CouchContest/plugin/` (Übersicht im Kopf von `main.lua` und in
   der README). Querverweise laufen über den gemeinsamen Table aus `ctx.lua` (`C.name`).
-  Doku und Regeln: `README.md`, Ausbauplan: `PLAN.md`. Früher „Regale“ (alter Speicher-Schlüssel `regale_config`
+  Spieler-Doku englisch: `README.md`; Entwickler-Doku deutsch: `docs/entwicklung.md`; Ausbauplan: `PLAN.md`. Früher „Regale“ (alter Speicher-Schlüssel `regale_config`
   wird beim ersten Start übernommen).
-- Git-Repo lokal (`main`), Lizenz MIT. Ziel: öffentliches GitHub-Repo `CouchContest`, Thunderstore-Paket
-  `CouchContest` (Owner CouchContest). Commit/Push nur auf Anfrage.
+- Öffentliches GitHub-Repo github.com/lazer-coder-blip/CouchContest (`main`), Lizenz MIT. Commit und Push
+  dorthin ist freigegeben (2026-12-20). Keine persönlichen Daten ins Repo (Testnamen: Ari, Max).
+  Thunderstore/Mod Manager vorerst zurückgestellt.
 - Spiel: `/mnt/Games2TB/ReSkate`, gestartet über Steam-App 3354750 (Proton), gestreamt per Sunshine/Moonlight.
 - Plugin-API nachlesen im ReSkate-Quellcode (github.com/Dingo-Shenanigans/ReSkate, `Extension/Plugins/plugin_api*.cpp`,
   Ereignisliste in `plugin_api.cpp`). Vor neuen Funktionen prüfen, ob die installierte `ReSkate.dll` sie kennt

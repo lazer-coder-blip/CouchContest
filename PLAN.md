@@ -243,15 +243,19 @@ Jeder Schritt endet mit grüner Simulation, Installation und einem kurzen Test i
    - Simulation lädt die Module über `package.path`; 47/47 grün, Ausgabe identisch mit dem Monolithen.
    - Im Spiel geladen, Overlay unverändert. Die Modus-Schnittstelle (`modes/`) kommt mit Schritt 3/4,
      wenn es den ersten echten Modus gibt.
-3. **Battle-Rahmen:**
-   - Zustände `idle`, `pick_spot`, `round_end`, `battle_end`.
-   - „Rundensieger wählt den Spot“, Start über das `saved`-Ereignis, Summenwertung.
-   - Nach dem Battle unsichtbar.
-4. **Line Battle:** eine Line je Versuch (Ende, sobald die Line gebucht ist), Zeit als Grenze.
-5. **Spot Battle:** Radius, Ring am Boden, Kombo-Start im Radius über `trick_started`/`trick_landed`, eine
-   Kombo je Versuch, Kombo-Anzeige aus dem Trick-Feed.
+3. **Battle-Rahmen** – erledigt (2026-12-20): Phasen `idle`, `pick`, `ready`, `countdown`, `playing`,
+   `round_end`, `over`. Runde 1 wählt ein ausgeloster Spieler, danach der Rundensieger; der Wählende fährt
+   zuerst. Start über `saved`. Summenwertung, Gleichstand über gewonnene Runden. Nach dem Ergebnis (12 s
+   oder A) unsichtbar, „Last battle“ im Menü. D-pad oben im Versuch gesperrt. Teleport und Recht
+   `skater.teleport` entfernt.
+4. **Line Battle** – erledigt: eine Line je Versuch (Ende, sobald die Line gebucht ist), Zeit als Grenze.
+5. **Spot Battle** – erledigt bis auf die Kombo-Anzeige: Radius (Menü „Spot size“), Ring am Boden aus
+   `d:world_line`, Kombo-Start über `trick_started.at` (Ersatz: Position beim Anspringen des Zählers),
+   eine Kombo je Versuch, Hinweis „START AT THE SPOT“, eigene Zeit (20 s). Offen: Trick-Kette groß
+   anzeigen (`reskate.tricks.feed`), im Spiel prüfen.
 6. **Design:** Menü neu, Karten für Spot-Wahl und Rundensieg, neue Sounds, „How to play“.
-7. **Veröffentlichung vorbereiten:**
+7. **Veröffentlichung vorbereiten** – GitHub erledigt (öffentlich, englische README, deutsche
+   Entwickler-Doku in `docs/`); Thunderstore zurückgestellt:
    - Englische README mit Screenshots, Icon, Changelog.
    - `tools/package.sh` baut die Zip-Datei (Dateien im Wurzelverzeichnis, Prüfung der Manifest-Regeln).
    - Öffentliches GitHub-Repo `CouchContest` (wird `website_url`).

@@ -1,16 +1,28 @@
--- Couch Contest – Spielablauf: Runden, Versuche, Line-Wertung, Spielereignisse.
+-- Couch Contest – Battle-Ablauf: Spot-Wahl, Runden, Versuche, Wertung, Spielereignisse.
 local C = require("ctx")
 local G = C.G
 local cfg = C.cfg
 
 ---------------------------------------------------------------------------------------------------
--- Ablauf
+-- Ablauf eines Battles
 ---------------------------------------------------------------------------------------------------
+-- Runde: Ein Spieler wählt den Spot (Runde 1: ausgelost, danach der Sieger der letzten Runde) und
+-- setzt dort den Session-Marker. Dann ist jeder Spieler reihum dran, beginnend mit dem Wählenden,
+-- so viele Durchgänge wie Versuche eingestellt sind. Vor jedem Versuch springt das Spiel zum Marker.
+-- Rundenwert je Spieler: sein bester Versuch. Rundensieger: höchster Wert (Gleichstand: wer ihn
+-- zuerst erreicht hat). Battle-Sieger: höchste Summe der Rundenwerte.
+--   Line Battle: Ein Versuch ist eine Line. Er endet, sobald der Line-Zähler sie bucht.
+--   Spot Battle: Ein Versuch ist eine Kombo, die am Spot beginnt (erster Trick im Radius). Kombos
+--                abseits zählen nicht, der Versuch läuft dann weiter, bis die Zeit um ist.
+-- Die Zeit begrenzt jeden Versuch nur. Eine laufende Line zählt beim Zeitende mit ihrem Wert, eine
+-- Line mit Sturz zählt bis zum Sturz.
+
 local function enter_ready(reason)
     G.reason = reason
     G.waiting_bail = (reason == "bail")
     G.bail_up_at = nil
     G.attempt_end = nil
+    G.shuffle = false
     C.set_phase("ready")
 end
 
@@ -22,46 +34,64 @@ local function ready_ok()
     return true
 end
 
--- Zufälliger Startspieler, möglichst nicht der, der gerade dran war
-local function draw_starter(avoid)
+-- Zufälliger Spieler
+local function draw_player()
     if cfg.players <= 1 then return 1 end
-    if not avoid then return math.random(1, cfg.players) end
-    local r = math.random(1, cfg.players - 1)
-    if r >= avoid then r = r + 1 end
-    return r
+    return math.random(1, cfg.players)
 end
 
 local function player_at(slot, starter)
     return (starter - 1 + slot) % cfg.players + 1
 end
 
--- Reihenfolge einer Runde: ab dem Startspieler reihum mit Versuch 1, dann alle mit Versuch 2 usw.;
--- danach neue Runde mit neu gezogenem Startspieler.
-local function plan_next(slot, r, a, starter, last)
-    local ns, nr, na, nst = slot + 1, r, a, starter
+-- Nächster Versuch der Runde: reihum ab dem Startspieler mit Versuch 1, dann alle mit Versuch 2 usw.
+-- Gibt true zurück, wenn die Runde damit vorbei ist.
+local function plan_next(slot, a, starter)
+    local ns, na = slot + 1, a
     if ns >= cfg.players then ns, na = 0, a + 1 end
-    if na > cfg.attempts then na, nr, nst = 1, r + 1, draw_starter(last) end
-    G.next_slot, G.next_round, G.next_attempt, G.next_starter = ns, nr, na, nst
-    G.next_player = player_at(ns, nst)
-    G.shuffle = ns == 0 and na == 1 and cfg.players > 1
+    G.next_slot, G.next_attempt, G.next_round, G.next_starter = ns, na, G.round, starter
+    G.next_player = player_at(ns, starter)
+    return na > cfg.attempts
+end
+
+-- Spot-Wahl: p fährt frei herum und setzt den Session-Marker. reason: "start", "round" oder "level".
+local function enter_pick(p, reason)
+    G.picker, G.spot = p, nil
+    G.reason = reason
+    G.next_round, G.next_player, G.next_slot, G.next_attempt, G.next_starter = G.round, p, 0, 1, p
+    G.attempt_end = nil
+    if reason ~= "level" then G.best_at = {} end
     G.shuffle_sounded = false
+    C.set_phase("pick")
+    if not G.shuffle then C.sfx("ready") end
+    reskate.log(string.format("Couch Contest: round %d, %s picks the spot", G.round, C.name_of(p)))
+end
+
+-- Marker gesetzt, während jemand wählt: das ist der Spot, die Runde beginnt
+local function spot_set()
+    local s = C.capture_home()
+    if not s then return end
+    G.spot = s.position
+    G.fx.spot = C.now()
+    C.sfx("best")
+    reskate.log("Couch Contest: spot set")
+    enter_ready("spot")
 end
 
 local function start_game()
-    G.scores = {}
+    G.scores, G.best_at, G.round_wins = {}, {}, {}
     for p = 1, cfg.players do G.scores[p] = {} end
     math.randomseed(math.floor(C.now()))
-    local starter = draw_starter(nil)
-    G.round, G.attempt, G.slot, G.starter, G.current = 1, 1, 0, starter, starter
-    G.next_slot, G.next_round, G.next_attempt, G.next_starter, G.next_player = 0, 1, 1, starter, starter
-    G.shuffle, G.shuffle_sounded = cfg.players > 1, false
-    G.attempt_best, G.last_value = 0, 0
-    G.new_best = false
+    G.round, G.attempt, G.slot = 1, 1, 0
+    G.attempt_best, G.last_value, G.new_best = 0, 0, false
+    G.round_winner, G.battle_done = nil, false
     G.fx = {}
-    C.capture_home()
-    enter_ready("start")
-    if not G.shuffle then C.sfx("ready") end
-    reskate.log("Couch Contest: game started")
+    C.reset_line()
+    G.shuffle = cfg.players > 1
+    local p = draw_player()
+    G.starter, G.current = p, p
+    enter_pick(p, "start")
+    reskate.log("Couch Contest: " .. C.MODE_NAMES[cfg.mode] .. " started")
 end
 
 local function take_next()
@@ -69,10 +99,10 @@ local function take_next()
     G.slot, G.starter = G.next_slot, G.next_starter
 end
 
--- A auf der Karte: der nächste Versuch beginnt am Startpunkt.
+-- A auf der Karte: das Spiel springt zum Marker, dann "Go".
 local function start_countdown()
     take_next()
-    G.await_return = C.return_home() and cfg.reset == "marker"
+    G.await_return = C.return_home()
     C.set_phase("countdown")
 end
 
@@ -83,7 +113,8 @@ local function begin_attempt()
     C.reset_line()
     G.wait_zero = true
     G.rode, G.off_since = false, nil
-    G.attempt_end = cfg.time > 0 and (C.now() + cfg.time * 1000) or nil
+    local secs = C.attempt_time()
+    G.attempt_end = secs > 0 and (C.now() + secs * 1000) or nil
     G.last_tick_s = nil
     G.fx.go = C.now()
     C.sfx("go")
@@ -94,35 +125,69 @@ local function bank(v)
     if v > G.attempt_best then G.attempt_best = v end
 end
 
--- Den laufenden Versuch abschließen. why: "bail", "off", "marker", "time" oder "skip".
+-- Zählt die laufende Line? Im Spot Battle nur, wenn die Kombo am Spot begann.
+local function line_counts()
+    return cfg.mode ~= "spot" or G.combo_ok
+end
+
+local function game_over()
+    C.set_phase("over")
+    G.battle_done = true
+    G.fx.win = C.now()
+    C.sfx("win")
+    reskate.log("Couch Contest: battle over")
+end
+
+-- Runde auswerten: Sieger zeigen, danach wählt er den nächsten Spot (oder das Battle ist vorbei)
+local function finish_round()
+    local r = G.round
+    local winner, best, at = nil, 0, math.huge
+    for p = 1, cfg.players do
+        local v = (G.scores[p] and G.scores[p][r]) or 0
+        local when = G.best_at[p] or math.huge
+        if v > best or (v == best and v > 0 and when < at) then winner, best, at = p, v, when end
+    end
+    G.round_winner, G.round_value = winner or G.picker, best
+    if winner then G.round_wins[winner] = (G.round_wins[winner] or 0) + 1 end
+    if cfg.rounds > 0 and r >= cfg.rounds then game_over(); return end
+    C.set_phase("round_end")
+    G.fx.round = C.now()
+    reskate.log(string.format("Couch Contest: round %d won by %s (%s)", r, C.name_of(G.round_winner), C.fmt(best)))
+end
+
+-- Den laufenden Versuch abschließen.
+-- why: "landed", "broken", "bail", "off", "marker", "time" oder "skip".
 local function end_attempt(why)
     if G.phase ~= "playing" then return end
-    -- Eine noch laufende Line zählt, wenn sie nicht durch einen Sturz verloren ist.
     local lost = G.line_lost or ((why == "bail" or why == "off") and not cfg.count_bailed)
-    if G.line_live and not lost then bank(G.line_peak) end
+    if G.line_live and not lost and line_counts() then bank(G.line_peak) end
     C.reset_line()
 
-    local p, r = G.current, G.round
+    local p, r, t = G.current, G.round, C.now()
     G.scores[p] = G.scores[p] or {}
     local old = G.scores[p][r] or 0
-    G.scores[p][r] = math.max(old, G.attempt_best)
+    if G.attempt_best > old then
+        G.scores[p][r] = G.attempt_best
+        G.best_at[p] = t
+    else
+        G.scores[p][r] = old
+    end
     G.new_best = old > 0 and G.attempt_best > old
     G.last_value = G.attempt_best
     G.last_player = p
     G.attempt_end = nil
 
-    local t = C.now()
     if why == "bail" or why == "off" then G.fx.bail = t; C.sfx("bail")
-    elseif why == "time" then G.fx.time = t; C.sfx("time"); C.return_home() end
+    elseif why == "time" then G.fx.time = t; C.sfx("time")
+    elseif why == "landed" and G.last_value > 0 and not G.new_best then C.sfx("ready") end
     if G.new_best then G.fx.best = t; C.sfx("best") end
 
-    plan_next(G.slot, r, G.attempt, G.starter, p)
-    if cfg.rounds > 0 and G.next_round > cfg.rounds then
+    local round_over = plan_next(G.slot, G.attempt, G.starter)
+    -- Zurück zum Marker: nach dem Zeitende sofort, sonst mit dem A des Nächsten
+    if why == "time" and not round_over then C.return_home() end
+    if round_over then
         G.reason = why
-        C.set_phase("over")
-        G.fx.win = t
-        C.sfx("win")
-        reskate.log("Couch Contest: game over")
+        finish_round()
         return
     end
     enter_ready(why)
@@ -141,6 +206,18 @@ local function hud_value()
     return line
 end
 
+local COMBO_START_MS = 4000   -- ein trick_started, das so lange her ist, gehört nicht mehr zur Kombo
+
+-- Eine Line beginnt: im Spot Battle prüfen, ob ihr erster Trick am Spot war
+local function line_begins()
+    if cfg.mode ~= "spot" then return end
+    local start = nil
+    if G.combo_start and C.now() - (G.combo_start_at or 0) <= COMBO_START_MS then start = G.combo_start end
+    local dist = C.spot_distance(start)
+    G.combo_ok = dist == nil or dist <= cfg.radius
+    if G.combo_ok then G.fx.spot_on = C.now() end
+end
+
 local function track_line()
     local v = hud_value()
     G.live_value = v
@@ -151,12 +228,19 @@ local function track_line()
         return
     end
     if v > 0 then
+        if not G.line_live then line_begins() end
         G.line_live = true
         if not G.line_lost and v > G.line_peak then G.line_peak = v end
     elseif G.line_live then
         -- Line ist zu Ende (Timer abgelaufen, Punkte gebucht)
-        if not G.line_lost or cfg.count_bailed then bank(G.line_peak) end
+        local counts, lost = line_counts(), G.line_lost
+        if counts and (not lost or cfg.count_bailed) then bank(G.line_peak) end
         C.reset_line()
+        if counts then
+            end_attempt(lost and "broken" or "landed")
+        else
+            G.fx.miss = C.now()   -- Kombo abseits des Spots: zählt nicht, weiterfahren
+        end
     end
 end
 
@@ -181,7 +265,7 @@ local function poll_marker()
     if not ok or type(events) ~= "table" then return end
     for _, e in ipairs(events) do
         if e == "saved" then
-            C.capture_home()
+            if G.phase == "pick" then spot_set() else C.capture_home() end
         elseif e == "returned" then
             G.home_capture_at = C.now() + 400       -- Position erst nach dem Sprung lesen
             if G.await_return or G.phase ~= "playing" then reskate.log("Couch Contest: returned to the marker") end
@@ -194,10 +278,17 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Ereignisse
 ---------------------------------------------------------------------------------------------------
+reskate.on("trick_started", function(e)
+    -- erster Trick einer neuen Kombo: wo sie beginnt (für das Spot Battle)
+    if G.phase ~= "playing" or G.line_live or type(e) ~= "table" or not e.at then return end
+    if G.combo_start and C.now() - (G.combo_start_at or 0) <= COMBO_START_MS then return end
+    G.combo_start, G.combo_start_at = e.at, C.now()
+end)
+
 reskate.on("line_broken", function()
     if not cfg.enabled or G.phase ~= "playing" then return end
-    -- Die Line ist weg: ihr Höchstwert zählt (standardmäßig) nicht.
-    if cfg.count_bailed then bank(G.line_peak) end
+    -- Die Line ist weg: ihr Höchstwert zählt (standardmäßig) bis zum Bruch.
+    if cfg.count_bailed and line_counts() then bank(G.line_peak) end
     G.line_lost = true
     G.line_peak = 0
 end)
@@ -210,8 +301,16 @@ reskate.on("bail_end", function()
     if G.phase == "ready" and G.waiting_bail then G.bail_up_at = C.now() end
 end)
 
--- Levelwechsel: der alte Startpunkt gilt nicht mehr
-reskate.on("level_unloading", function() G.home = nil end)
+-- Levelwechsel: Startpunkt und Spot gelten nicht mehr; die Runde wählt ihren Spot neu
+local function level_changed()
+    G.home, G.spot = nil, nil
+    G.inject_at, G.await_return = nil, false
+    if G.phase == "ready" or G.phase == "countdown" or G.phase == "playing" or G.phase == "pick" then
+        C.reset_line()
+        enter_pick(G.picker, "level")
+    end
+end
+reskate.on("level_unloading", level_changed)
 reskate.on("level_loaded", function() G.home = nil end)
 
 local next_marker_poll = 0
@@ -228,14 +327,14 @@ reskate.on("tick", function()
         G.home_capture_at = nil
         C.capture_home()
     end
-    if G.phase == "ready" and G.shuffle and not G.shuffle_sounded and t - G.phase_at >= C.SHUFFLE_MS then
+    local ph = G.phase
+    if ph == "pick" and G.shuffle and not G.shuffle_sounded and t - G.phase_at >= C.SHUFFLE_MS then
         G.shuffle_sounded = true
         C.sfx("ready")
-    end
-    if G.phase == "countdown" then
+    elseif ph == "countdown" then
         local since = t - G.phase_at
         if since >= C.GO_DELAY_MS and (not G.await_return or since >= C.RETURN_WAIT_MS) then begin_attempt() end
-    elseif G.phase == "playing" then
+    elseif ph == "playing" then
         track_board(t)
         if G.phase == "playing" and G.attempt_end then
             local left = G.attempt_end - t
@@ -249,11 +348,17 @@ reskate.on("tick", function()
                 end
             end
         end
+    elseif ph == "round_end" and t - G.phase_at >= C.ROUND_END_MS then
+        G.round = G.round + 1
+        enter_pick(G.round_winner or G.picker, "round")
+    elseif ph == "over" and t - G.phase_at >= C.OVER_MS then
+        C.set_phase("idle")
     end
 end)
 
 C.end_attempt = end_attempt
 C.enter_ready = enter_ready
+C.line_counts = line_counts
 C.ready_ok = ready_ok
 C.start_countdown = start_countdown
 C.start_game = start_game
