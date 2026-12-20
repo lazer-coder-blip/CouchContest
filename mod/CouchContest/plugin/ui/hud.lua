@@ -68,35 +68,28 @@ local function draw_stack(d, k, W, H)
     end
 end
 
--- Spot Battle: Ring am Boden um den Spot (Radius = Spot-Größe), gelb, sobald die Kombo zählt.
--- Die Welt ist y-oben; 24 Liniensegmente in der Ebene des Markers.
-local RING_SEGMENTS = 24
+-- Spot Battle: die Bahn der vorgelegten Kombo als Linie in der Welt (dort, wo der Wählende geflogen
+-- bzw. gegrindet ist), gelb, sobald die laufende Kombo den Spot trifft. Darüber "SPOT".
 local function draw_spot(d, k)
-    if cfg.mode ~= "spot" or not G.spot then return end
+    if cfg.mode ~= "spot" or not G.spot_path then return end
     local ph = G.phase
     if ph ~= "ready" and ph ~= "countdown" and ph ~= "playing" then return end
-    local s, rad = G.spot, cfg.radius
-    local on = ph == "playing" and G.line_live and G.combo_ok
-    local style = {colour = on and T.signal or C.alpha(T.label, 0.85), thickness = on and 4 or 3}
-    local y = s.y + 0.05
-    local prev = nil
-    for i = 0, RING_SEGMENTS do
-        local a = i / RING_SEGMENTS * math.pi * 2
-        local pt = vector.create(s.x + math.cos(a) * rad, y, s.z + math.sin(a) * rad)
-        if prev then d:world_line(prev, pt, style) end
-        prev = pt
-    end
-    d:world_text(vector.create(s.x, s.y + 2.2, s.z), "SPOT", {font = T.display, size = 20,
+    local path = G.spot_path
+    local on = ph == "playing" and G.combo ~= nil and G.combo.near
+    local style = {colour = on and T.signal or C.alpha(T.label, 0.9), thickness = on and 5 or 4}
+    for i = 2, #path do d:world_line(path[i - 1], path[i], style) end
+    local mid = path[math.floor((#path + 1) / 2)]
+    d:world_text(vector.create(mid.x, mid.y + 1.2, mid.z), "SPOT", {font = T.display, size = 20,
         colour = on and T.signal or T.label, align = "centre", shadow = true})
 end
 
--- Spot Battle: Kombo abseits des Spots zählt nicht – kurzer Hinweis über der Spalte
+-- Spot Battle: Kombo, die den Spot nicht getroffen hat, zählt nicht – kurzer Hinweis über der Spalte
 local function draw_miss(d, k, W, H)
     local t = C.since("miss")
     if not t or t > C.MISS_MS or G.phase ~= "playing" then return end
     local a = 1 - math.clamp((t - C.MISS_MS + 400) / 400, 0, 1)
     local top = (C.HUD_BOTTOM - cfg.players * C.ROW - 34 - 34) * k
-    C.text(d, C.HUD_X * k, top, "START AT THE SPOT", 20, C.alpha(T.danger, a), "left", T.display)
+    C.text(d, C.HUD_X * k, top, "MISSED THE SPOT", 20, C.alpha(T.danger, a), "left", T.display)
 end
 
 -- Sturz / Zeit abgelaufen: rote Ränder, die schnell verblassen

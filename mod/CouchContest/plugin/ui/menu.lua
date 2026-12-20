@@ -43,7 +43,7 @@ end
 
 local function change_radius(delta)
     if C.running() then return end
-    cfg.radius = step_choice(C.RADIUS_CHOICES, cfg.radius, delta)
+    cfg.spot_radius = step_choice(C.RADIUS_CHOICES, cfg.spot_radius, delta)
     C.save_cfg()
 end
 
@@ -131,7 +131,7 @@ local function menu_items()
         table.insert(items, {id = "rounds", label = "Rounds", value = cfg.rounds > 0 and tostring(cfg.rounds) or "Endless"})
         table.insert(items, {id = "attempts", label = "Attempts", value = tostring(cfg.attempts)})
         if cfg.mode == "spot" then
-            table.insert(items, {id = "radius", label = "Spot size", value = string.format("%d m", cfg.radius)})
+            table.insert(items, {id = "radius", label = "Spot size", value = string.format("%g m", cfg.spot_radius)})
         end
     end
     table.insert(items, {id = "time", label = "Time", value = time_label(C.attempt_time())})

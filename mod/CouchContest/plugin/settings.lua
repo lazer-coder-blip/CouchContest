@@ -8,7 +8,7 @@ local OLD_CFG_KEY = "regale_config"   -- Vorgänger "Regale": Einstellungen einm
 -- Einstellungen (gespeichert über reskate.storage)
 ---------------------------------------------------------------------------------------------------
 local TIME_CHOICES = {0, 15, 20, 30, 45, 60, 90, 120, 180, 300}   -- Sekunden je Versuch, 0 = ohne Zeit
-local RADIUS_CHOICES = {3, 4, 6, 8, 10, 15}                        -- Spot-Radius in Metern
+local RADIUS_CHOICES = {1.5, 2, 3, 4, 6}                           -- Spot-Toleranz in Metern
 local MODES = {"line", "spot"}
 local MODE_NAMES = {line = "Line Battle", spot = "Spot Battle"}
 
@@ -20,7 +20,7 @@ local cfg = {
     attempts = 2,         -- Versuche je Spieler und Runde (1..9)
     time = 60,            -- Line Battle: Sekunden je Versuch, 0 = ohne Zeit
     spot_time = 20,       -- Spot Battle: Sekunden je Versuch, 0 = ohne Zeit
-    radius = 6,           -- Spot Battle: so nah am Spot muss die Kombo beginnen (Meter)
+    spot_radius = 3,      -- Spot Battle: so nah muss die Kombo der vorgelegten Bahn kommen (Meter)
     names = {},           -- eigene Namen, sonst "Player N"
     multiplier = true,    -- Line-Wert = Punkte x Multiplikator (sonst nur die Punkte)
     count_bailed = true,  -- Line, in der man stürzt, zählt bis zum Sturz (nur per Konsole änderbar)
@@ -40,7 +40,7 @@ local function load_cfg()
     if type(saved.attempts) == "number" then cfg.attempts = math.clamp(math.floor(saved.attempts), 1, 9) end
     if type(saved.time) == "number" then cfg.time = math.clamp(math.floor(saved.time), 0, 600) end
     if type(saved.spot_time) == "number" then cfg.spot_time = math.clamp(math.floor(saved.spot_time), 0, 600) end
-    if type(saved.radius) == "number" then cfg.radius = math.clamp(saved.radius, 2, 30) end
+    if type(saved.spot_radius) == "number" then cfg.spot_radius = math.clamp(saved.spot_radius, 1, 10) end
     if saved.mode == "line" or saved.mode == "spot" then cfg.mode = saved.mode end
     if type(saved.names) == "table" then
         cfg.names = {}

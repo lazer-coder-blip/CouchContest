@@ -19,13 +19,15 @@ local G = {
     slot = 0,          -- Platz in der Reihenfolge der Runde (0 = Startspieler)
     starter = 1,       -- wer diese Runde beginnt (der Spieler, der den Spot gewählt hat)
     picker = 1,        -- wer den Spot wählt bzw. gewählt hat
-    spot = nil,        -- Position des Spots (Session-Marker der Runde)
+    spot = nil,        -- Startpunkt der Runde (Position beim Setzen des Session-Markers)
+    setting = false,   -- Spot Battle: der Wählende muss den Spot erst vorlegen (Kombo stehen)
+    spot_path = nil,   -- Spot Battle: Bahn der vorgelegten Kombo (Liste von Positionen)
+    spot_tricks = nil, -- Spot Battle: Namen der Tricks der vorgelegten Kombo
+    trail = {},        -- letzte Skater-Positionen im Versuch: {t, pos}, alle 100 ms
+    combo = nil,       -- laufende Kombo: {t0, t1, tricks, near}
     round_winner = nil, -- Sieger der zuletzt beendeten Runde
     best_at = {},      -- best_at[spieler] = wann sein Rundenwert zuletzt stieg (Gleichstand: früher gewinnt)
     battle_done = false, -- es gibt ein Ergebnis zum erneuten Ansehen ("Last battle")
-    -- Spot Battle: wo die laufende Kombo begann und ob sie zählt
-    combo_start = nil, -- Position des ersten Tricks der Kombo (trick_started)
-    combo_ok = false,  -- die laufende Kombo begann am Spot
     next_player = 1, next_round = 1, next_attempt = 1, next_slot = 0, next_starter = 1,
     shuffle = false,   -- Spot-Wahl in Runde 1: Auslosung, wer wählt
     shuffle_sounded = false,
@@ -95,7 +97,7 @@ end
 
 local function reset_line()
     G.line_peak, G.line_live, G.line_lost = 0, false, false
-    G.combo_start, G.combo_ok = nil, false
+    G.combo = nil
 end
 
 local function set_phase(ph)

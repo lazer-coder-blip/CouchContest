@@ -8,16 +8,19 @@ at the bottom left.
 
 - **Line Battle.** Each attempt is one line from the spot. The attempt ends when the game books the line,
   or on a bail. A timer (60 s by default) only makes sure it ends.
-- **Spot Battle.** Each attempt is one combo that has to start at the spot: air, grind, manual and flip, all in
-  one chain. A ring on the ground marks the spot. Combos that start elsewhere do not count. The timer is
-  20 s by default.
+- **Spot Battle.** The picker sets a start point and then *sets the spot*: their next combo they land (a grind,
+  a flip down the stairs, anything) is the spot. Its path is drawn into the world. Everyone else must land a
+  combo that hits the same spot, within 3 m of that path by default. Combos elsewhere do not count. If the
+  picker bails while setting, they try again without a score. The landed set counts as their first attempt.
+  The timer is 20 s by default.
 
 Both modes score points × multiplier. A line you bail counts up to the bail.
 
 ## How a battle works
 
 1. Double-tap **Select** (View/Back) to open the menu, pick the mode and players, then **Start battle**.
-2. A random player picks the first spot: skate there and **hold D-pad up** to set your session marker.
+2. A random player picks the first spot: skate there and **hold D-pad up** to set your session marker. In
+   Spot Battle, that is the start point. From there, land your next combo to set the spot.
 3. The picker skates first, then everyone in turn. Before each attempt, a card shows who is up. When that
    player presses **A**, the game jumps back to the marker, and then it says GO.
 4. Your best attempt is your score for the round. The round winner picks the next spot.
@@ -53,7 +56,7 @@ During an attempt, D-pad up is reserved, so nobody can move the spot.
 - **Rounds:** 3 by default, or endless.
 - **Attempts:** attempts per player and round, 2 by default.
 - **Time:** time per attempt for the current mode.
-- **Spot size:** the radius for Spot Battle, 6 m by default.
+- **Spot size:** how close a combo has to come to the spot in Spot Battle, 3 m by default.
 - **Multiplier, Sound, Scoreboard, Frame rate:** on or off.
 - **Last battle:** shows the last result again.
 - **Turn off Couch Contest:** gives the controller back completely. Double-tap Select to turn it on again.

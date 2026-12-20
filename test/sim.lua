@@ -126,27 +126,44 @@ check(G.phase == "idle" and draws(5) == 0, "nach dem Ergebnis verschwindet alles
 check(G.battle_done, "letztes Battle bleibt zum Ansehen")
 
 ---------------------------------------------------------------------------------------------------
--- Spot Battle: Kombo muss am Spot beginnen, Multiplikator zählt
+-- Spot Battle: Wählender setzt Startpunkt und legt den Spot mit seiner nächsten Kombo vor
 ---------------------------------------------------------------------------------------------------
-CFG.mode, CFG.attempts, CFG.spot_time, CFG.radius = "spot", 1, 20, 6
+local function P3(x, y, z) return {x = x, y = y, z = z} end
+CFG.mode, CFG.attempts, CFG.spot_time, CFG.spot_radius = "spot", 1, 20, 3
 pick = "low"
 cmds.contest({"start", "2", "1"})
-skpos = {x = 0, y = 0, z = 0}; set_marker(); go()
+skpos = P3(0, 0, 0); set_marker()
+check(G.phase == "ready" and G.setting and G.reason == "start_set" and G.next_player == 1,
+  "Startpunkt gesetzt: Ari muss den Spot vorlegen")
+go()
+bail()
+check(G.phase == "ready" and G.reason == "set_failed" and G.next_player == 1 and G.scores[1][1] == nil,
+  "Vorlegen gestürzt: ohne Wertung noch einmal")
+go()
+-- Ari fährt zur Treppe (10..12), Kickflip, steht ihn, fährt weg
+skpos = P3(10, 0, 0); fire("trick_started", {at = P3(10, 0, 0)}); tick(200)
+skpos = P3(11, 0, 0); hud.line, hud.multiplier = 900, 2; tick(200)
+skpos = P3(12, 0, 0); fire("trick_landed", {name = "Kickflip", points = 900, multiplier = 2,
+  started_at = P3(10, 0, 0), landed_at = P3(12, 0, 0)}); tick(200)
+skpos = P3(25, 0, 0); tick(600); hud.line, hud.multiplier = 0, 1; tick(100)
+check(G.phase == "ready" and G.reason == "set" and G.scores[1][1] == 1800 and G.next_player == 2,
+  "Kombo gestanden: Spot vorgelegt, zählt als Aris Versuch (900 x2)")
+local maxx = 0
+for _, p in ipairs(G.spot_path or {}) do if p.x > maxx then maxx = p.x end end
+check(G.spot_path and #G.spot_path >= 2 and maxx <= 12 and G.spot_tricks and G.spot_tricks[1] == "Kickflip",
+  "Spot = Bahn der Kombo (x 10..12, ohne das Wegfahren), Trickname gemerkt -> " .. maxx)
+go()
 rings = 0; draws(3)
-check(rings > 0, "Spot-Ring wird am Boden gezeichnet")
-check(G.attempt_end and G.attempt_end - T <= 20000, "Spot Battle: eigene Zeit (20 s)")
--- Kombo abseits: zählt nicht, Versuch läuft weiter
-skpos = {x = 20, y = 0, z = 0}
-fire("trick_started", {at = {x = 20, y = 0, z = 0}}); land(400)
-check(G.phase == "playing" and G.attempt_best == 0 and G.fx.miss, "Kombo 20 m vom Spot: zählt nicht, weiterfahren")
--- Kombo am Spot (erster Trick im Radius, danach weggefahren): zählt mit Multiplikator
-fire("trick_started", {at = {x = 2, y = 0, z = 1}}); skpos = {x = 15, y = 0, z = 0}
-land(700, 3)
-check(G.phase == "ready" and G.scores[1][1] == 2100 and G.reason == "landed", "Kombo am Spot: 700 x3 = 2100, Versuch vorbei")
--- Max: ohne trick_started zählt die Position beim Kombo-Beginn; Sturz in der Kombo zählt bis dahin
-skpos = {x = 3, y = 0, z = 0}
-go(); hud.line = 500; tick(200); bail()
-check(G.phase == "over" and G.scores[2][1] == 500, "Kombo am Spot mit Sturz zählt bis zum Sturz (500)")
+check(rings > 0, "Spot-Bahn wird in der Welt gezeichnet")
+-- Max: Kombo abseits zählt nicht, Versuch läuft weiter
+skpos = P3(30, 0, 0); fire("trick_started", {at = P3(30, 0, 0)}); tick(100)
+hud.line = 400; tick(300); hud.line = 0; tick(100)
+check(G.phase == "playing" and G.attempt_best == 0 and G.fx.miss, "Kombo abseits: zählt nicht, weiterfahren")
+-- Max: Kombo über dieselbe Treppe (seitlich versetzt), mit Multiplikator
+skpos = P3(10.5, 0, 1.5); fire("trick_started", {at = P3(10.5, 0, 1.5)}); tick(100)
+check(G.combo and G.combo.near, "Kombo trifft den Spot")
+hud.line, hud.multiplier = 700, 3; tick(300); hud.line, hud.multiplier = 0, 1; tick(100)
+check(G.phase == "over" and G.scores[2][1] == 2100, "Kombo am Spot: 700 x3 = 2100, Max gewinnt")
 press(0x1000); tick(1600); press(0x1000)
 check(G.phase == "idle", "A schließt das Ergebnis")
 

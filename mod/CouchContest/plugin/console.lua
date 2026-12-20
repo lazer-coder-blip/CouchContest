@@ -28,8 +28,8 @@ reskate.console.command("contest", "Couch Contest: local battles on one controll
         reskate.console.print("Mode: " .. C.MODE_NAMES[cfg.mode])
     elseif sub == "radius" then
         local v = tonumber(args[2])
-        if v and not C.running() then cfg.radius = math.clamp(v, 2, 30); C.save_cfg() end
-        reskate.console.print(string.format("Spot size: %g m", cfg.radius))
+        if v and not C.running() then cfg.spot_radius = math.clamp(v, 1, 10); C.save_cfg() end
+        reskate.console.print(string.format("Spot size: %g m", cfg.spot_radius))
     elseif sub == "on" or sub == "off" then
         C.set_enabled(sub == "on")
     elseif sub == "names" or sub == "namen" then
@@ -85,7 +85,7 @@ reskate.console.command("contest", "Couch Contest: local battles on one controll
 end, {
     {name = "start", args = "[players] [rounds]", help = "Start a battle"},
     {name = "mode", args = "line|spot", help = "Line Battle or Spot Battle"},
-    {name = "radius", args = "<metres>", help = "Spot Battle: how close to the spot a combo must start"},
+    {name = "radius", args = "<metres>", help = "Spot Battle: how close a combo must come to the set spot"},
     {name = "on", args = "", help = "Turn Couch Contest on"},
     {name = "off", args = "", help = "Turn Couch Contest off"},
     {name = "names", args = "<name> ...", help = "Set player names"},

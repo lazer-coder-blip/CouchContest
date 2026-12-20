@@ -12,7 +12,10 @@ local cfg = C.cfg
 -- Rundenwert je Spieler: sein bester Versuch. Rundensieger: höchster Wert (Gleichstand: wer ihn
 -- zuerst erreicht hat). Battle-Sieger: höchste Summe der Rundenwerte.
 --   Line Battle: Ein Versuch ist eine Line. Er endet, sobald der Line-Zähler sie bucht.
---   Spot Battle: Ein Versuch ist eine Kombo, die am Spot beginnt (erster Trick im Radius). Kombos
+--   Spot Battle: Der Wählende setzt den Startpunkt und legt den Spot vor: seine nächste Kombo, die er
+--                steht (Grind, Flip, Treppe ...), ist der Spot. Ihre Bahn wird aufgezeichnet; sie zählt
+--                als sein erster Versuch. Stürzt er, legt er neu vor (ohne Wertung). Die anderen
+--                müssen eine Kombo fahren, deren Bahn der vorgelegten nahekommt (spot_radius); Kombos
 --                abseits zählen nicht, der Versuch läuft dann weiter, bis die Zeit um ist.
 -- Die Zeit begrenzt jeden Versuch nur. Eine laufende Line zählt beim Zeitende mit ihrem Wert, eine
 -- Line mit Sturz zählt bis zum Sturz.
@@ -56,7 +59,7 @@ end
 
 -- Spot-Wahl: p fährt frei herum und setzt den Session-Marker. reason: "start", "round" oder "level".
 local function enter_pick(p, reason)
-    G.picker, G.spot = p, nil
+    G.picker, G.spot, G.spot_path, G.spot_tricks, G.setting = p, nil, nil, nil, false
     G.reason = reason
     G.next_round, G.next_player, G.next_slot, G.next_attempt, G.next_starter = G.round, p, 0, 1, p
     G.attempt_end = nil
@@ -72,10 +75,18 @@ local function spot_set()
     local s = C.capture_home()
     if not s then return end
     G.spot = s.position
+    G.spot_path, G.spot_tricks = nil, nil
     G.fx.spot = C.now()
-    C.sfx("best")
-    reskate.log("Couch Contest: spot set")
-    enter_ready("spot")
+    C.sfx("ready")
+    if cfg.mode == "spot" then
+        G.setting = true
+        reskate.log("Couch Contest: start point set, " .. C.name_of(G.picker) .. " sets the spot")
+        enter_ready("start_set")
+    else
+        G.setting = false
+        reskate.log("Couch Contest: line start set")
+        enter_ready("spot")
+    end
 end
 
 local function start_game()
@@ -113,7 +124,9 @@ local function begin_attempt()
     C.reset_line()
     G.wait_zero = true
     G.rode, G.off_since = false, nil
+    G.trail = {}
     local secs = C.attempt_time()
+    if G.setting and secs > 0 then secs = math.max(secs, 45) end   -- Vorlegen: etwas mehr Zeit
     G.attempt_end = secs > 0 and (C.now() + secs * 1000) or nil
     G.last_tick_s = nil
     G.fx.go = C.now()
@@ -125,9 +138,10 @@ local function bank(v)
     if v > G.attempt_best then G.attempt_best = v end
 end
 
--- Zählt die laufende Line? Im Spot Battle nur, wenn die Kombo am Spot begann.
+-- Zählt die laufende Line? Im Spot Battle nur, wenn die Kombo den Spot getroffen hat (oder gerade
+-- vorgelegt wird).
 local function line_counts()
-    return cfg.mode ~= "spot" or G.combo_ok
+    return cfg.mode ~= "spot" or G.setting or (G.combo ~= nil and G.combo.near)
 end
 
 local function game_over()
@@ -156,9 +170,22 @@ local function finish_round()
 end
 
 -- Den laufenden Versuch abschließen.
--- why: "landed", "broken", "bail", "off", "marker", "time" oder "skip".
+-- why: "set", "landed", "broken", "bail", "off", "marker", "time" oder "skip".
 local function end_attempt(why)
     if G.phase ~= "playing" then return end
+    if G.setting and why ~= "set" then
+        -- Vorlegen misslungen: ohne Wertung noch einmal, derselbe Spieler
+        C.reset_line()
+        G.last_player, G.last_value, G.new_best, G.attempt_end = G.current, 0, false, nil
+        if why == "skip" then enter_pick(G.picker, "repick"); return end
+        local t = C.now()
+        if why == "bail" or why == "off" then G.fx.bail = t; C.sfx("bail")
+        elseif why == "time" then G.fx.time = t; C.sfx("time"); C.return_home() end
+        G.next_player, G.next_slot, G.next_attempt, G.next_round = G.current, G.slot, G.attempt, G.round
+        enter_ready("set_failed")
+        return
+    end
+    G.setting = false
     local lost = G.line_lost or ((why == "bail" or why == "off") and not cfg.count_bailed)
     if G.line_live and not lost and line_counts() then bank(G.line_peak) end
     C.reset_line()
@@ -179,6 +206,7 @@ local function end_attempt(why)
 
     if why == "bail" or why == "off" then G.fx.bail = t; C.sfx("bail")
     elseif why == "time" then G.fx.time = t; C.sfx("time")
+    elseif why == "set" then G.fx.best = t; C.sfx("best")
     elseif why == "landed" and G.last_value > 0 and not G.new_best then C.sfx("ready") end
     if G.new_best then G.fx.best = t; C.sfx("best") end
 
@@ -206,16 +234,90 @@ local function hud_value()
     return line
 end
 
-local COMBO_START_MS = 4000   -- ein trick_started, das so lange her ist, gehört nicht mehr zur Kombo
+---------------------------------------------------------------------------------------------------
+-- Kombos und Spot (Spot Battle)
+---------------------------------------------------------------------------------------------------
+-- Die Bahn einer Kombo sind die Skater-Positionen vom ersten Trick bis kurz nach dem letzten
+-- (alle 100 ms aufgezeichnet). Der Beginn kommt aus trick_started, sonst aus dem Anspringen des
+-- Line-Zählers; das Ende aus trick_landed bzw. dem letzten Anstieg des Zählers.
+local TRAIL_MS = 100
+local TRAIL_MAX = 400          -- 40 s
+local PATH_MAX = 40            -- so viele Punkte höchstens in der Spot-Bahn
+local next_trail = 0
 
--- Eine Line beginnt: im Spot Battle prüfen, ob ihr erster Trick am Spot war
-local function line_begins()
-    if cfg.mode ~= "spot" then return end
-    local start = nil
-    if G.combo_start and C.now() - (G.combo_start_at or 0) <= COMBO_START_MS then start = G.combo_start end
-    local dist = C.spot_distance(start)
-    G.combo_ok = dist == nil or dist <= cfg.radius
-    if G.combo_ok then G.fx.spot_on = C.now() end
+local function combo_open(t0)
+    if not G.combo then G.combo = {t0 = t0 or C.now(), t1 = C.now(), tricks = {}, near = false} end
+    return G.combo
+end
+
+-- Abstand eines Punkts zur Strecke a-b
+local function seg_distance(p, a, b)
+    local abx, aby, abz = b.x - a.x, b.y - a.y, b.z - a.z
+    local len2 = abx * abx + aby * aby + abz * abz
+    local s = 0
+    if len2 > 0 then
+        s = math.clamp(((p.x - a.x) * abx + (p.y - a.y) * aby + (p.z - a.z) * abz) / len2, 0, 1)
+    end
+    local dx, dy, dz = a.x + abx * s - p.x, a.y + aby * s - p.y, a.z + abz * s - p.z
+    return math.sqrt(dx * dx + dy * dy + dz * dz)
+end
+
+-- Kommt p der Spot-Bahn nahe genug?
+local function near_spot(p)
+    local path = G.spot_path
+    if not path or not p then return false end
+    if #path == 1 then return C.distance(p, path[1]) <= cfg.spot_radius end
+    for i = 2, #path do
+        if seg_distance(p, path[i - 1], path[i]) <= cfg.spot_radius then return true end
+    end
+    return false
+end
+
+-- Bahn der laufenden Kombo aus der Aufzeichnung (höchstens PATH_MAX Punkte)
+local function combo_path()
+    local c = G.combo
+    if not c then return nil end
+    local pts = {}
+    for _, s in ipairs(G.trail) do
+        if s.t >= c.t0 - 300 and s.t <= c.t1 + 150 then table.insert(pts, s.pos) end
+    end
+    if #pts == 0 then
+        local s = C.skater_now()
+        if s then pts[1] = s.position end
+    end
+    if #pts > PATH_MAX then
+        local out, step = {}, (#pts - 1) / (PATH_MAX - 1)
+        for i = 0, PATH_MAX - 1 do out[i + 1] = pts[math.floor(i * step + 0.5) + 1] end
+        pts = out
+    end
+    return pts
+end
+
+-- Vorgelegte Kombo steht: ihre Bahn ist der Spot
+local function define_spot()
+    G.spot_path = combo_path()
+    local names = {}
+    for _, tr in ipairs(G.combo and G.combo.tricks or {}) do
+        if tr.name and tr.name ~= "" then table.insert(names, tr.name) end
+    end
+    G.spot_tricks = #names > 0 and names or nil
+    reskate.log(string.format("Couch Contest: spot set by %s (%d path points, %s)", C.name_of(G.current),
+        G.spot_path and #G.spot_path or 0, table.concat(names, " + ")))
+end
+
+-- Alle 100 ms: Position aufzeichnen; trifft die laufende Kombo den Spot?
+local function sample_trail(t)
+    if t < next_trail then return end
+    next_trail = t + TRAIL_MS
+    local s = C.skater_now()
+    if not s then return end
+    table.insert(G.trail, {t = t, pos = s.position})
+    if #G.trail > TRAIL_MAX then table.remove(G.trail, 1) end
+    local c = G.combo
+    if c and not c.near and cfg.mode == "spot" and not G.setting and near_spot(s.position) then
+        c.near = true
+        G.fx.spot_on = t
+    end
 end
 
 local function track_line()
@@ -227,19 +329,30 @@ local function track_line()
         if v <= 0 then G.wait_zero = false end
         return
     end
+    local t = C.now()
     if v > 0 then
-        if not G.line_live then line_begins() end
+        local c = combo_open(t - 1000)
+        if v > G.line_peak and not G.line_lost then c.t1 = math.max(c.t1, t) end
         G.line_live = true
         if not G.line_lost and v > G.line_peak then G.line_peak = v end
     elseif G.line_live then
         -- Line ist zu Ende (Timer abgelaufen, Punkte gebucht)
-        local counts, lost = line_counts(), G.line_lost
+        local lost = G.line_lost
+        if G.setting then
+            if lost then C.reset_line(); return end           -- verlorene Kombo legt keinen Spot vor
+            bank(G.line_peak)
+            define_spot()
+            C.reset_line()
+            end_attempt("set")
+            return
+        end
+        local counts = line_counts()
         if counts and (not lost or cfg.count_bailed) then bank(G.line_peak) end
         C.reset_line()
         if counts then
             end_attempt(lost and "broken" or "landed")
         else
-            G.fx.miss = C.now()   -- Kombo abseits des Spots: zählt nicht, weiterfahren
+            G.fx.miss = t   -- Kombo abseits des Spots: zählt nicht, weiterfahren
         end
     end
 end
@@ -279,10 +392,24 @@ end
 -- Ereignisse
 ---------------------------------------------------------------------------------------------------
 reskate.on("trick_started", function(e)
-    -- erster Trick einer neuen Kombo: wo sie beginnt (für das Spot Battle)
-    if G.phase ~= "playing" or G.line_live or type(e) ~= "table" or not e.at then return end
-    if G.combo_start and C.now() - (G.combo_start_at or 0) <= COMBO_START_MS then return end
-    G.combo_start, G.combo_start_at = e.at, C.now()
+    -- erster Trick einer neuen Kombo: Beginn der Bahn
+    if G.phase ~= "playing" then return end
+    local c = combo_open(C.now())
+    if type(e) == "table" and e.at and cfg.mode == "spot" and not G.setting and not c.near and near_spot(e.at) then
+        c.near = true
+        G.fx.spot_on = C.now()
+    end
+end)
+
+reskate.on("trick_landed", function(e)
+    if G.phase ~= "playing" or type(e) ~= "table" then return end
+    local c = combo_open(C.now())
+    c.t1 = C.now()
+    if #c.tricks < 12 then table.insert(c.tricks, {name = e.name}) end
+    if cfg.mode == "spot" and not G.setting and not c.near and (near_spot(e.started_at) or near_spot(e.landed_at)) then
+        c.near = true
+        G.fx.spot_on = C.now()
+    end
 end)
 
 reskate.on("line_broken", function()
@@ -303,7 +430,7 @@ end)
 
 -- Levelwechsel: Startpunkt und Spot gelten nicht mehr; die Runde wählt ihren Spot neu
 local function level_changed()
-    G.home, G.spot = nil, nil
+    G.home, G.spot, G.spot_path = nil, nil, nil
     G.inject_at, G.await_return = nil, false
     if G.phase == "ready" or G.phase == "countdown" or G.phase == "playing" or G.phase == "pick" then
         C.reset_line()
@@ -335,6 +462,7 @@ reskate.on("tick", function()
         local since = t - G.phase_at
         if since >= C.GO_DELAY_MS and (not G.await_return or since >= C.RETURN_WAIT_MS) then begin_attempt() end
     elseif ph == "playing" then
+        sample_trail(t)
         track_board(t)
         if G.phase == "playing" and G.attempt_end then
             local left = G.attempt_end - t

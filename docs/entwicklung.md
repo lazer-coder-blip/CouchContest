@@ -23,14 +23,20 @@ Deutsche Entwickler-Doku. Für Spieler: `README.md` (englisch). Ausbauplan: `PLA
   versetzen.
 - **Line Battle:** Ein Versuch ist eine Line. Er endet, sobald der Line-Zähler sie bucht (`landed`), oder
   bei Sturz, Absteigen, Zeitende. Zeit Standard 60 s (Menü „Time“).
-- **Spot Battle:** Ein Versuch ist eine Kombo, die am Spot beginnt:
-  - Beginn der Kombo = Position aus dem ersten `trick_started` (höchstens 4 s alt), sonst die
-    Skater-Position, wenn der Line-Zähler anspringt. Liegt sie im Radius (Menü „Spot size“, Standard 6 m),
-    zählt die Kombo (`G.combo_ok`).
-  - Eine Kombo abseits zählt nicht, es erscheint „START AT THE SPOT“, der Versuch läuft weiter.
-  - Zeit Standard 20 s (eigener Wert `spot_time`).
-  - Ring um den Spot am Boden (24 `d:world_line`-Segmente, Welt y-oben), gelb, solange eine gültige Kombo
-    läuft.
+- **Spot Battle:** Der Marker ist nur der Startpunkt. Der Wählende **legt den Spot vor**
+  (`G.setting`): seine nächste Kombo, die er steht, ist der Spot.
+  - Bahn einer Kombo: Skater-Positionen (alle 100 ms in `G.trail`) vom ersten Trick (`trick_started`,
+    sonst Anspringen des Line-Zählers − 1 s) bis 150 ms nach dem letzten (`trick_landed` bzw. letzter
+    Anstieg des Zählers), höchstens 40 Punkte. Die Bahn der vorgelegten Kombo ist `G.spot_path`, die
+    Tricknamen `G.spot_tricks`.
+  - Vorlegen gestürzt, abgestiegen oder Zeit um: ohne Wertung noch einmal (`set_failed`). Gestanden: zählt
+    als sein Versuch 1 (`set`). „Skip turn“ beim Vorlegen: zurück zur Spot-Wahl.
+  - Die anderen: Eine Kombo zählt, wenn eine ihrer Positionen (Aufzeichnung, `trick_started.at`,
+    `trick_landed.started_at/landed_at`) der Spot-Bahn auf `spot_radius` nahekommt (Menü „Spot size“,
+    Standard 3 m; `G.combo.near`). Sonst „MISSED THE SPOT“, der Versuch läuft weiter.
+  - Zeit Standard 20 s (`spot_time`), beim Vorlegen mindestens 45 s.
+  - Die Spot-Bahn wird als Linie in die Welt gezeichnet (`d:world_line`), gelb, sobald die laufende Kombo
+    trifft. Die Positionen sind Körpermitte, nicht Boden: ein Ring „am Boden“ schwebte auf Hüfthöhe.
 - Wertung beider Modi: Punkte × Multiplikator (Menü „Multiplier“). Eine Line mit Sturz oder Absteigen zählt
   bis zum Sturz (`contest bailcount off` schaltet das ab). Beim Zeitende zählt die laufende Line.
 - Absteigen (`off_board` länger als 0,4 s) zählt wie ein Sturz, aber erst, wenn man im Versuch gefahren

@@ -21,8 +21,10 @@ local function draw_card(d, k, W, H)
     local who, pts = C.name_of(G.last_player), C.fmt(G.last_value)
     local scored = G.last_value > 0
     local what, colour
-    if G.reason == "spot" then
-        what, colour = cfg.mode == "spot" and "Spot set" or "Line start set", T.label
+    if G.reason == "spot" then what, colour = "Line start set", T.label
+    elseif G.reason == "start_set" then what, colour = "Start point set", T.label
+    elseif G.reason == "set_failed" then what, colour = who .. " has to land it", T.danger
+    elseif G.reason == "set" then what, colour = who .. " set the spot with " .. pts, T.text
     elseif G.reason == "start" or G.reason == "resume" then what, colour = C.round_label(G.next_round), T.text
     elseif G.reason == "landed" then what, colour = scored and (who .. " landed " .. pts) or (who .. " scored nothing"), T.text
     elseif G.reason == "broken" then what, colour = scored and (who .. " lost the line at " .. pts) or (who .. " lost the line"), T.danger
@@ -59,13 +61,22 @@ local function draw_card(d, k, W, H)
 
     local sub
     if G.reason == "spot" then sub = "SKATES FIRST"
+    elseif G.setting then sub = "LAND YOUR NEXT COMBO: THAT IS THE SPOT"
     elseif cfg.attempts > 1 then sub = string.format("TRY %d/%d", G.next_attempt, cfg.attempts)
     else sub = "IS UP" end
     C.text(d, mid, name_y + 78 * k, sub, 18, C.alpha(T.label, enter), "centre", T.display)
 
+    local hint_y = name_y + 112 * k
+    if cfg.mode == "spot" and not G.setting and G.spot_tricks then
+        -- was vorgelegt wurde (Ort zählt, nicht der Trick)
+        local list = table.concat(G.spot_tricks, " + ")
+        if #list > 60 then list = string.sub(list, 1, 57) .. "..." end
+        C.text(d, mid, hint_y, "Spot: " .. list, 16, C.alpha(T.muted, enter), "centre", T.body)
+        hint_y = hint_y + 28 * k
+    end
     if C.ready_ok() then
         local a = 0.55 + 0.45 * math.abs(math.sin(C.now() * 0.004))
-        C.text(d, mid, name_y + 112 * k, "Press A to drop in", 19, C.alpha(T.text, a), "centre", T.display)
+        C.text(d, mid, hint_y, "Press A to drop in", 19, C.alpha(T.text, a), "centre", T.display)
     end
 end
 
@@ -76,7 +87,8 @@ local function draw_pick(d, k, W, H)
     local t = C.now() - G.phase_at
     local cx = W / 2
     local verb = cfg.mode == "spot" and "PICKS THE SPOT" or "PICKS THE LINE"
-    local hint = "Hold D-pad up to set your session marker"
+    local hint = cfg.mode == "spot" and "Hold D-pad up to set your start point"
+        or "Hold D-pad up to set your session marker"
     local settle = G.shuffle and C.SHUFFLE_MS or 60
     local name = C.name_of(G.picker)
     if t > PICK_FULL_MS + 400 then
@@ -91,6 +103,7 @@ local function draw_pick(d, k, W, H)
     local y0 = H * 0.27 + (1 - enter) * 24 * k
     local top
     if G.reason == "level" then top = "New level, new spot"
+    elseif G.reason == "repick" then top = "Pick again"
     elseif G.reason == "round" then top = C.round_label(G.round)
     else top = C.MODE_NAMES[cfg.mode] end
     C.text(d, cx, y0, top, 20, C.alpha(T.text, enter), "centre", T.display)
