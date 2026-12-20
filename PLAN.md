@@ -12,8 +12,9 @@ ReSkate-Plugin „Couch Contest“ mit drei Spielmodi für mehrere Spieler an ei
   Modi; einen eigenen Koop-Modus mit Team-Ziel gibt es nicht.
 - **Line Battle:** Ein Versuch ist **eine Line** (eine Kombo vom Marker aus). Die Zeit macht den Versuch nur
   endlich, sie ist keine Wertung.
-- **Spot Battle:** Ein Versuch ist **eine Kombo am Spot** (z. B. Air + Grind + Manual + Flip in einer Kette).
-  Der **Multiplikator zählt** (Punkte × Multiplikator, wie im Line-Zähler).
+- **Spot Battle:** Der Wählende setzt einen Startpunkt; seine nächste gestandene Kombo (Grind, Flip, Treppe …)
+  **ist der Spot**. Die anderen müssen dort eine Kombo stehen. Der **Multiplikator zählt**. (Erst als
+  „Kombo, die im Radius um den Marker beginnt“ umgesetzt, nach Rückmeldung am 2026-12-20 korrigiert.)
 - **Sieger:** Die meisten Punkte gewinnen (Summe der Rundenbestwerte). Der Rundensieger wählt trotzdem den
   nächsten Spot.
 - **Veröffentlichung:** öffentlich auf GitHub, Lizenz MIT, Name und Owner `CouchContest`.
@@ -22,7 +23,8 @@ ReSkate-Plugin „Couch Contest“ mit drei Spielmodi für mehrere Spieler an ei
 
 - Zwei Modi, beide für 1–8 Spieler an einem Controller (Couch-Koop, Hotseat):
   - **Line Battle:** Pro Versuch zählt eine Line vom Marker aus; die Zeit begrenzt den Versuch.
-  - **Spot Battle:** Pro Versuch zählt eine Kombo, die am Spot beginnt (Punkte × Multiplikator).
+  - **Spot Battle:** Der Wählende legt den Spot mit seiner nächsten gestandenen Kombo vor; pro Versuch zählt
+    eine Kombo, die diesen Spot trifft (Punkte × Multiplikator).
 - Ablauf einer Runde in den Battles:
   - Der Gewinner der letzten Runde (in Runde 1 ein zufällig gezogener Spieler) wählt den nächsten Spot bzw.
     Line-Start.
@@ -99,23 +101,17 @@ ReSkate-Plugin „Couch Contest“ mit drei Spielmodi für mehrere Spieler an ei
 
 ### Spot Battle
 
-- Der Spot ist die Marker-Position mit einem Radius (Standard 6 m, einstellbar 3–15 m), als Ring am Boden
-  sichtbar.
-- **Ein Versuch ist eine Kombo am Spot:**
-  - Die Kombo muss am Spot beginnen: Ihr erster Trick (`trick_started.at` bzw. `trick_landed.started_at`)
-    liegt im Radius.
-  - Eine Kombo, die außerhalb beginnt, zählt nicht. Der Versuch läuft weiter, bis die Zeit um ist.
-  - Gewertet wird die ganze Kette (z. B. Air → Grind → Manual → Flip), also Punkte × Multiplikator des
-    Line-Zählers, sobald die Kombo abgeschlossen ist. Danach endet der Versuch sofort.
-  - Sturz in der Kombo: Sie zählt bis zum Sturz.
-  - Zeitlimit kurz (Standard 20 s), damit man nicht lange zum Spot fährt.
-- **Anzeige:**
-  - Die Kombo erscheint groß im Stil der Trick-Anzeige des Spiels: Trick-Kette aus `reskate.tricks.feed`,
-    darunter die Punkte.
-  - Der Ring wird gelb, sobald die Kombo am Spot begonnen hat.
-- **Rundenwert** je Spieler: die beste Kombo seiner Versuche (Standard 3 Versuche je Runde, einstellbar).
-- **Unterschied zum Line Battle:** Ort (Radius statt beliebig) und Dauer (kurze Kombo statt ganzer Line).
-  Die Wertung ist gleich.
+- Der Session-Marker ist nur der **Startpunkt**. Der Wählende **legt den Spot vor**: Seine nächste Kombo,
+  die er steht (Grind, Flip die Treppe runter …), ist der Spot. Die Bahn dieser Kombo (Skater-Positionen
+  vom ersten bis zum letzten Trick) wird gespeichert und als Linie in die Welt gezeichnet.
+- Stürzt er beim Vorlegen, versucht er es ohne Wertung noch einmal. Die gestandene Kombo zählt als sein
+  erster Versuch.
+- **Die anderen:** Ein Versuch ist eine Kombo, die den Spot trifft (eine ihrer Positionen höchstens
+  3 m von der vorgelegten Bahn entfernt, Menü „Spot size“). Kombos abseits zählen nicht, der Versuch läuft
+  weiter, bis die Zeit um ist (Standard 20 s).
+- Gewertet wird die ganze Kombo (Punkte × Multiplikator), Sturz in der Kombo zählt bis zum Sturz.
+- **Rundenwert** je Spieler: die beste Kombo seiner Versuche.
+- Offen: die Trick-Kette groß anzeigen (`reskate.tricks.feed`).
 
 ### Nach dem Battle
 
@@ -219,7 +215,7 @@ Jeder Modus ist eine Tabelle mit diesen Funktionen; der Kern ruft nur sie auf:
   - Spieler mit Gesamtpunkten, der aktive mit Pinselstrich und dem Wert der laufenden Line bzw. Kombo.
 - **Spot-Wahl:** großer Hinweis in der Mitte, „Ari picks the spot“, darunter „Hold D-pad up to set your
   session marker“. Danach erscheint der Ring am Boden.
-- **Spot Battle:** Der Ring bleibt während der Runde sichtbar. Die gezählte Kombo erscheint groß mit
+- **Spot Battle:** Die Spot-Bahn bleibt während der Runde sichtbar. Die gezählte Kombo erscheint groß mit
   Trick-Kette und Punkten (`AIR + 50-50 + MANUAL + KICKFLIP  12,450`) im Stil der Trick-Anzeige des Spiels.
 - **Menü:** neu gestaltet nach dem Vorbild der Spielmenüs (Pause-Menü von skate.):
   - Linke Spalte mit großen Einträgen, rechts der gewählte Wert.
@@ -249,10 +245,9 @@ Jeder Schritt endet mit grüner Simulation, Installation und einem kurzen Test i
    oder A) unsichtbar, „Last battle“ im Menü. D-pad oben im Versuch gesperrt. Teleport und Recht
    `skater.teleport` entfernt.
 4. **Line Battle** – erledigt: eine Line je Versuch (Ende, sobald die Line gebucht ist), Zeit als Grenze.
-5. **Spot Battle** – erledigt bis auf die Kombo-Anzeige: Radius (Menü „Spot size“), Ring am Boden aus
-   `d:world_line`, Kombo-Start über `trick_started.at` (Ersatz: Position beim Anspringen des Zählers),
-   eine Kombo je Versuch, Hinweis „START AT THE SPOT“, eigene Zeit (20 s). Offen: Trick-Kette groß
-   anzeigen (`reskate.tricks.feed`), im Spiel prüfen.
+5. **Spot Battle** – erledigt, nach Rückmeldung umgebaut (2026-12-20): Marker = Startpunkt, der Wählende
+   legt den Spot mit seiner nächsten gestandenen Kombo vor, deren Bahn ist der Spot (Linie in der Welt),
+   die anderen müssen ihr auf 3 m nahekommen. Offen: Trick-Kette groß anzeigen, im Spiel prüfen.
 6. **Design:** Menü neu, Karten für Spot-Wahl und Rundensieg, neue Sounds, „How to play“.
 7. **Veröffentlichung vorbereiten** – GitHub erledigt (öffentlich, englische README, deutsche
    Entwickler-Doku in `docs/`); Thunderstore zurückgestellt:
@@ -269,8 +264,8 @@ Jeder Schritt endet mit grüner Simulation, Installation und einem kurzen Test i
 - **Simulation** (`test/sim.lua`, ein Szenario-Block je Modus):
   - **Line Battle:** zwei Spieler, drei Runden. Rundensieger wählt den Spot, Runde startet erst mit `saved`,
     Versuch endet mit der ersten gebuchten Line, Summenwertung, Battle-Ende → `idle` ohne Zeichnen.
-  - **Spot Battle:** Kombo, die außerhalb des Radius beginnt, zählt nicht. Die erste Kombo, die im Radius
-    beginnt, beendet den Versuch mit Punkten × Multiplikator. Beste Kombo je Spieler.
+  - **Spot Battle:** Vorlegen mit Sturz wird wiederholt, gestandene Kombo wird Spot und Wertung; Kombo
+    abseits zählt nicht, Kombo über den Spot zählt mit Multiplikator.
   - **Robustheit:** Levelwechsel während `pick_spot` und `playing`, Abschalten mitten im Versuch,
     `returned` bleibt aus.
 - **Im Spiel** (Checkliste in `test/INGAME.md`):

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- Spot Battle reworked: the marker is only the start point. The picker sets the spot by landing their next
+  combo; its path becomes the spot and is drawn in the world. Others must hit that path (3 m by default).
+  A bailed set is retried without a score; the landed set counts as the picker's first attempt.
+- Removed the ground ring (it floated at hip height).
+
 ## 0.3.0
 
 - Line Battle and Spot Battle with spot picking: the round winner picks the next spot, setting the session
