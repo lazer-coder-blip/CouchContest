@@ -24,7 +24,13 @@ Deutsche Entwickler-Doku. Für Spieler: `README.md` (englisch). Ausbauplan: `PLA
 - **Line Battle:** Ein Versuch ist eine Line. Er endet, sobald der Line-Zähler sie bucht (`landed`), oder
   bei Sturz, Absteigen, Zeitende. Zeit Standard 60 s (Menü „Time“).
 - **Spot Battle:** Der Marker ist nur der Startpunkt. Der Wählende **legt den Spot vor**
-  (`G.setting`): seine nächste Kombo, die er steht, ist der Spot.
+  (`G.setting`): sein nächster Trick, den er steht, ist der Spot.
+  - Landung: `trick_landed` oder Anstieg des Zählers, während kein Trick läuft (`in_trick`). Kommt
+    700 ms lang kein Sturz und steht der Skater (Zustand riding/grinding/planted/air), ist sie bestätigt
+    (`check_landing`). Beim Vorlegen setzt das sofort den Spot, ohne auf das Ende der Line zu warten.
+  - Hindernis: unter jedem Punkt der Bahn ein `reskate.world.raycast` 0,3 m über bis 4 m unter der
+    Körpermitte (Recht `world.raycast`, höchstens 40 Strahlen, Limit 64 je Tick). Die Treffer
+    (`G.spot_ground`) liegen auf Rail, Ledge, Treppe oder Boden.
   - Bahn einer Kombo: Skater-Positionen (alle 100 ms in `G.trail`) vom ersten Trick (`trick_started`,
     sonst Anspringen des Line-Zählers − 1 s) bis 150 ms nach dem letzten (`trick_landed` bzw. letzter
     Anstieg des Zählers), höchstens 40 Punkte. Die Bahn der vorgelegten Kombo ist `G.spot_path`, die
@@ -35,9 +41,17 @@ Deutsche Entwickler-Doku. Für Spieler: `README.md` (englisch). Ausbauplan: `PLA
     `trick_landed.started_at/landed_at`) der Spot-Bahn auf `spot_radius` nahekommt (Menü „Spot size“,
     Standard 3 m; `G.combo.near`). Sonst „MISSED THE SPOT“, der Versuch läuft weiter.
   - Zeit Standard 20 s (`spot_time`), beim Vorlegen mindestens 45 s.
-  - Die Spot-Bahn wird als Linie in die Welt gezeichnet (`d:world_line`), gelb, sobald die laufende Kombo
-    trifft. Die Positionen sind Körpermitte, nicht Boden: ein Ring „am Boden“ schwebte auf Hüfthöhe.
-- Wertung beider Modi: Punkte × Multiplikator (Menü „Multiplier“). Eine Line mit Sturz oder Absteigen zählt
+  - Markierung dezent: feine, gestrichelte Linie 4 cm über den Raycast-Treffern, Querstriche an Anfang und
+    Ende, Orange 55 %, gelb, sobald die laufende Kombo trifft; „SPOT“ klein nur vor dem Versuch. (Die
+    Skater-Position ist Körpermitte: ein Ring an ihr schwebte auf Hüfthöhe, eine Linie an ihr störte.)
+  - Die anderen: ihr bestätigt gelandeter Trick zählt, wenn die Kombo bis dahin den Spot getroffen hat;
+    Wert = Line wie im HUD. Sonst „MISSED THE SPOT“, weiterfahren.
+- Wertung beider Modi: der Line-Wert wie im HUD. ReSkates `score.current().line` ist **schon mit dem
+  Multiplikator verrechnet** (`trick_watch.h`); bis 0.3.1 multiplizierte das Plugin ein zweites Mal. Menü
+  „Multiplier“ aus rechnet ihn heraus.
+- Line-Ende: Zähler fällt auf 0, oder (falls `timer` je > 0 war) die Restzeit ist 300 ms lang 0, ohne dass
+  ein Trick läuft. Ein alter Line-Wert zu Beginn eines Versuchs blockiert nicht mehr: gezählt wird, sobald
+  der Zähler 0 zeigt oder sich ändert. Line-Enden und Spot-Treffer stehen im Log. Eine Line mit Sturz oder Absteigen zählt
   bis zum Sturz (`contest bailcount off` schaltet das ab). Beim Zeitende zählt die laufende Line.
 - Absteigen (`off_board` länger als 0,4 s) zählt wie ein Sturz, aber erst, wenn man im Versuch gefahren
   ist (zu Fuß starten ist erlaubt).

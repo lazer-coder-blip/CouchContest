@@ -97,7 +97,7 @@ end
 
 local function reset_line()
     G.line_peak, G.line_live, G.line_lost = 0, false, false
-    G.combo = nil
+    G.combo, G.landing = nil, nil
 end
 
 local function set_phase(ph)

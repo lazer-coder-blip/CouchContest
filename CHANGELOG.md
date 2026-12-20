@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.2
+
+- Spot Battle: the spot is set the moment the picker lands their trick clean (no bail within 0.7 s),
+  without waiting for the line to end. This fixes sets that were never detected.
+- The obstacle under the trick is found with world raycasts and marked with a thin dashed line.
+- Fixed scoring: ReSkate's line value already includes the multiplier; it was multiplied twice.
+- Line end is also detected through the line timer; an old line value no longer blocks an attempt.
+- New permission: `world.raycast`.
+
 ## 0.3.1
 
 - Spot Battle reworked: the marker is only the start point. The picker sets the spot by landing their next

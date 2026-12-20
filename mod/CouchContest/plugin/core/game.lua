@@ -60,6 +60,7 @@ end
 -- Spot-Wahl: p fährt frei herum und setzt den Session-Marker. reason: "start", "round" oder "level".
 local function enter_pick(p, reason)
     G.picker, G.spot, G.spot_path, G.spot_tricks, G.setting = p, nil, nil, nil, false
+    G.spot_ground = nil
     G.reason = reason
     G.next_round, G.next_player, G.next_slot, G.next_attempt, G.next_starter = G.round, p, 0, 1, p
     G.attempt_end = nil
@@ -75,7 +76,7 @@ local function spot_set()
     local s = C.capture_home()
     if not s then return end
     G.spot = s.position
-    G.spot_path, G.spot_tricks = nil, nil
+    G.spot_path, G.spot_tricks, G.spot_ground = nil, nil, nil
     G.fx.spot = C.now()
     C.sfx("ready")
     if cfg.mode == "spot" then
@@ -123,6 +124,8 @@ local function begin_attempt()
     G.new_best = false
     C.reset_line()
     G.wait_zero = true
+    G.base_v = G.live_value or 0
+    G.prev_v, G.landing, G.line_quiet_at = G.base_v, nil, nil
     G.rode, G.off_since = false, nil
     G.trail = {}
     local secs = C.attempt_time()
@@ -224,14 +227,19 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Line-Zähler und Board-Zustand lesen
 ---------------------------------------------------------------------------------------------------
+-- Wert der Line, wie das HUD ihn zeigt. ReSkates "line" ist schon mit dem Multiplikator verrechnet
+-- (trick_watch.h); ohne Multiplikator (Menü) wird er herausgerechnet.
+-- Gibt außerdem zurück, ob gerade ein Trick läuft, und die Restzeit der Line (nil, wenn unbekannt).
 local function hud_value()
     local ok, s = pcall(reskate.score.current)
-    if not ok or type(s) ~= "table" then return 0 end
+    if not ok or type(s) ~= "table" then return 0, false, nil end
     G.score_ok = true
     local line = tonumber(s.line) or 0
     local mult = tonumber(s.multiplier) or 1
-    if cfg.multiplier and mult > 1 then return line * mult end
-    return line
+    if not cfg.multiplier and mult > 1 then line = line / mult end
+    local timer = tonumber(s.timer)
+    if timer and timer > 0 then G.timer_seen = true end
+    return line, s.in_trick == true, G.timer_seen and timer or nil
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -243,6 +251,7 @@ end
 local TRAIL_MS = 100
 local TRAIL_MAX = 400          -- 40 s
 local PATH_MAX = 40            -- so viele Punkte höchstens in der Spot-Bahn
+local LAND_CONFIRM_MS = 700    -- so lange nach der Landung kein Sturz: gestanden
 local next_trail = 0
 
 local function combo_open(t0)
@@ -293,9 +302,23 @@ local function combo_path()
     return pts
 end
 
--- Vorgelegte Kombo steht: ihre Bahn ist der Spot
+-- Hindernis unter der Bahn: von jedem Punkt senkrecht nach unten tasten (world.raycast). Die
+-- Treffer liegen auf der Oberfläche, über die der Trick ging (Rail, Ledge, Treppe, Boden).
+local function ground_under(path)
+    local out = {}
+    for _, p in ipairs(path) do
+        local ok, hit = pcall(reskate.world.raycast, vector.create(p.x, p.y + 0.3, p.z),
+            vector.create(p.x, p.y - 4, p.z))
+        if ok and hit then table.insert(out, hit)
+        else table.insert(out, vector.create(p.x, p.y - 0.9, p.z)) end   -- ohne Treffer: etwa Fußhöhe
+    end
+    return out
+end
+
+-- Vorgelegter Trick steht: seine Bahn ist der Spot, die Oberfläche darunter das Hindernis
 local function define_spot()
     G.spot_path = combo_path()
+    G.spot_ground = G.spot_path and ground_under(G.spot_path) or nil
     local names = {}
     for _, tr in ipairs(G.combo and G.combo.tricks or {}) do
         if tr.name and tr.name ~= "" then table.insert(names, tr.name) end
@@ -320,23 +343,51 @@ local function sample_trail(t)
     end
 end
 
+-- Landung melden (trick_landed oder Anstieg des Zählers nach einem Trick); bestätigt wird sie im
+-- Tick, wenn LAND_CONFIRM_MS lang kein Sturz kam.
+local function note_landing(t)
+    if G.phase ~= "playing" or G.landing then return end
+    G.landing = {t = t}
+end
+
+local function line_ended(t, via)
+    reskate.log(string.format("Couch Contest: line ended at %s (%s)", C.fmt(G.line_peak), via))
+end
+
 local function track_line()
-    local v = hud_value()
+    local v, in_trick, timer = hud_value()
     G.live_value = v
     if G.phase ~= "playing" then return end
-    if G.wait_zero then
-        -- Rest einer Line von vorher abwarten
-        if v <= 0 then G.wait_zero = false end
-        return
-    end
     local t = C.now()
-    if v > 0 then
+    if G.wait_zero then
+        -- Rest einer Line von vorher abwarten: zählen, sobald der Zähler 0 zeigt oder sich ändert
+        if v <= 0 or math.abs(v - (G.base_v or 0)) > 0.5 then
+            G.wait_zero = false
+            if v <= 0 then G.prev_v = 0; return end
+        else
+            return
+        end
+    end
+    -- Zähler steigt, ohne dass ein Trick läuft: ein Trick ist gelandet
+    if v > (G.prev_v or 0) + 0.5 and not in_trick then note_landing(t) end
+    G.prev_v = v
+    -- Line-Ende auch über die Restzeit erkennen (falls der Zähler nicht auf 0 fällt)
+    local timed_out = false
+    if timer and G.line_live and not in_trick and timer <= 0 then
+        G.line_quiet_at = G.line_quiet_at or t
+        timed_out = t - G.line_quiet_at >= 300
+    else
+        G.line_quiet_at = nil
+    end
+    if v > 0 and not timed_out then
         local c = combo_open(t - 1000)
         if v > G.line_peak and not G.line_lost then c.t1 = math.max(c.t1, t) end
         G.line_live = true
         if not G.line_lost and v > G.line_peak then G.line_peak = v end
     elseif G.line_live then
         -- Line ist zu Ende (Timer abgelaufen, Punkte gebucht)
+        line_ended(t, timed_out and "timer" or "zero")
+        G.line_quiet_at = nil
         local lost = G.line_lost
         if G.setting then
             if lost then C.reset_line(); return end           -- verlorene Kombo legt keinen Spot vor
@@ -388,6 +439,33 @@ local function poll_marker()
     end
 end
 
+-- Bestätigte Landung im Spot Battle: Vorlegen setzt den Spot, sonst zählt sie, wenn sie den Spot traf
+local ON_FEET = {riding = true, grinding = true, planted = true, air = true}
+local function check_landing(t)
+    local l = G.landing
+    if not l or t - l.t < LAND_CONFIRM_MS then return end
+    G.landing = nil
+    if cfg.mode ~= "spot" or G.line_lost then return end
+    local ok, st = pcall(reskate.skater.state)
+    if ok and type(st) == "string" and not ON_FEET[st] then return end   -- doch gestürzt / abgestiegen
+    local c = combo_open(l.t)
+    c.t1 = math.max(c.t1, l.t)
+    if G.setting then
+        bank(G.line_peak)
+        define_spot()
+        C.reset_line()
+        end_attempt("set")
+    elseif c.near then
+        reskate.log("Couch Contest: landed at the spot")
+        bank(G.line_peak)
+        C.reset_line()
+        end_attempt("landed")
+    else
+        reskate.log("Couch Contest: landed away from the spot")
+        G.fx.miss = t
+    end
+end
+
 ---------------------------------------------------------------------------------------------------
 -- Ereignisse
 ---------------------------------------------------------------------------------------------------
@@ -406,6 +484,7 @@ reskate.on("trick_landed", function(e)
     local c = combo_open(C.now())
     c.t1 = C.now()
     if #c.tricks < 12 then table.insert(c.tricks, {name = e.name}) end
+    note_landing(C.now())
     if cfg.mode == "spot" and not G.setting and not c.near and (near_spot(e.started_at) or near_spot(e.landed_at)) then
         c.near = true
         G.fx.spot_on = C.now()
@@ -414,6 +493,7 @@ end)
 
 reskate.on("line_broken", function()
     if not cfg.enabled or G.phase ~= "playing" then return end
+    G.landing = nil
     -- Die Line ist weg: ihr Höchstwert zählt (standardmäßig) bis zum Bruch.
     if cfg.count_bailed and line_counts() then bank(G.line_peak) end
     G.line_lost = true
@@ -430,7 +510,7 @@ end)
 
 -- Levelwechsel: Startpunkt und Spot gelten nicht mehr; die Runde wählt ihren Spot neu
 local function level_changed()
-    G.home, G.spot, G.spot_path = nil, nil, nil
+    G.home, G.spot, G.spot_path, G.spot_ground = nil, nil, nil, nil
     G.inject_at, G.await_return = nil, false
     if G.phase == "ready" or G.phase == "countdown" or G.phase == "playing" or G.phase == "pick" then
         C.reset_line()
@@ -463,7 +543,8 @@ reskate.on("tick", function()
         if since >= C.GO_DELAY_MS and (not G.await_return or since >= C.RETURN_WAIT_MS) then begin_attempt() end
     elseif ph == "playing" then
         sample_trail(t)
-        track_board(t)
+        check_landing(t)
+        if G.phase == "playing" then track_board(t) end
         if G.phase == "playing" and G.attempt_end then
             local left = G.attempt_end - t
             if left <= 0 then

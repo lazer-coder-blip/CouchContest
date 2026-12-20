@@ -68,19 +68,38 @@ local function draw_stack(d, k, W, H)
     end
 end
 
--- Spot Battle: die Bahn der vorgelegten Kombo als Linie in der Welt (dort, wo der Wählende geflogen
--- bzw. gegrindet ist), gelb, sobald die laufende Kombo den Spot trifft. Darüber "SPOT".
+-- Spot Battle: das Hindernis dezent markieren – eine feine, gestrichelte Linie direkt auf der
+-- Oberfläche unter dem vorgelegten Trick (Raycast-Treffer), dazu kurze Querstriche an Anfang und Ende.
+-- Gelb, sobald die laufende Kombo den Spot trifft. "SPOT" klein, nur vor dem Versuch.
 local function draw_spot(d, k)
-    if cfg.mode ~= "spot" or not G.spot_path then return end
+    if cfg.mode ~= "spot" then return end
+    local pts = G.spot_ground or G.spot_path
+    if not pts or #pts == 0 then return end
     local ph = G.phase
     if ph ~= "ready" and ph ~= "countdown" and ph ~= "playing" then return end
-    local path = G.spot_path
     local on = ph == "playing" and G.combo ~= nil and G.combo.near
-    local style = {colour = on and T.signal or C.alpha(T.label, 0.9), thickness = on and 5 or 4}
-    for i = 2, #path do d:world_line(path[i - 1], path[i], style) end
-    local mid = path[math.floor((#path + 1) / 2)]
-    d:world_text(vector.create(mid.x, mid.y + 1.2, mid.z), "SPOT", {font = T.display, size = 20,
-        colour = on and T.signal or T.label, align = "centre", shadow = true})
+    local style = {colour = on and C.alpha(T.signal, 0.9) or C.alpha(T.label, 0.55), thickness = 2}
+    local lift = 0.04
+    local function at(p) return vector.create(p.x, p.y + lift, p.z) end
+    -- Striche: jedes zweite Segment
+    for i = 2, #pts, 2 do d:world_line(at(pts[i - 1]), at(pts[i]), style) end
+    -- Querstriche an den Enden (quer zur Richtung, 0,4 m)
+    local function tick_at(p, q)
+        local dx, dz = q.x - p.x, q.z - p.z
+        local len = math.sqrt(dx * dx + dz * dz)
+        if len < 0.01 then return end
+        local nx, nz = -dz / len * 0.2, dx / len * 0.2
+        d:world_line(vector.create(p.x + nx, p.y + lift, p.z + nz), vector.create(p.x - nx, p.y + lift, p.z - nz), style)
+    end
+    if #pts >= 2 then
+        tick_at(pts[1], pts[2])
+        tick_at(pts[#pts], pts[#pts - 1])
+    end
+    if ph ~= "playing" then
+        local mid = pts[math.floor((#pts + 1) / 2)]
+        d:world_text(vector.create(mid.x, mid.y + 0.6, mid.z), "SPOT", {font = T.display, size = 14,
+            colour = C.alpha(T.label, 0.8), align = "centre", shadow = true})
+    end
 end
 
 -- Spot Battle: Kombo, die den Spot nicht getroffen hat, zählt nicht – kurzer Hinweis über der Spalte

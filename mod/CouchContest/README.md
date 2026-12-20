@@ -8,13 +8,14 @@ at the bottom left.
 
 - **Line Battle.** Each attempt is one line from the spot. The attempt ends when the game books the line,
   or on a bail. A timer (60 s by default) only makes sure it ends.
-- **Spot Battle.** The picker sets a start point and then *sets the spot*: their next combo they land (a grind,
-  a flip down the stairs, anything) is the spot. Its path is drawn into the world. Everyone else must land a
-  combo that hits the same spot, within 3 m of that path by default. Combos elsewhere do not count. If the
-  picker bails while setting, they try again without a score. The landed set counts as their first attempt.
-  The timer is 20 s by default.
+- **Spot Battle.** The picker sets a start point and then *sets the spot*: the next trick they land (a grind,
+  a flip down the stairs, anything) is the spot. The moment it is landed clean, Couch Contest finds the
+  obstacle under it and marks it with a thin dashed line. Everyone else must land a trick on the same spot,
+  within 3 m by default. Tricks elsewhere do not count. If the picker bails while setting, they try again
+  without a score. The landed set counts as their first attempt. The timer is 20 s by default.
 
-Both modes score points × multiplier. A line you bail counts up to the bail.
+Both modes score the line as the game shows it, points × multiplier. A line you bail counts up to the
+bail.
 
 ## How a battle works
 
@@ -34,7 +35,7 @@ During an attempt, D-pad up is reserved, so nobody can move the spot.
 1. Download this repository and copy the folder `mod/CouchContest` into `<ReSkate>/Mods/`, so you get
    `<ReSkate>/Mods/CouchContest/reskate-plugin.json`. Keep the folder name without a dash.
 2. Start the game. ReSkate asks once whether the plugin may have its permissions: overlay, trick and skater
-   events, marker events, input, storage, sound. Allow them.
+   events, marker events, input, storage, sound, and world raycasts to find the spot's obstacle. Allow them.
 
 ## Controls
 

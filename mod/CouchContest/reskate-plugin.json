@@ -12,6 +12,7 @@
         "storage",
         "skater.read",
         "audio",
-        "input.write"
+        "input.write",
+        "world.raycast"
     ]
 }

@@ -21,7 +21,10 @@ reskate = {
   time = {now = function() return T end},
   storage = {get = function(k) return store[k] end, set = function(k, v) store[k] = v end},
   ui = {toast = function(m) print("  [toast] " .. m) end},
-  score = {current = function() return {line = hud.line, multiplier = hud.multiplier} end},
+  -- wie ReSkate: line ist schon mit dem Multiplikator verrechnet
+  score = {current = function() return {line = hud.line, multiplier = hud.multiplier, in_trick = hud.in_trick or false,
+    timer = hud.timer or 0} end},
+  world = {raycast = function(a, b) raycasts = (raycasts or 0) + 1; return {x = a.x, y = 0, z = a.z} end},
   marker = {events = function() local q = marker_queue; marker_queue = {}; return q, false end},
   input = {bind = function(a, k) binds[a] = k; return true end,
     pad_bits = function() return padbits end,
@@ -99,9 +102,9 @@ local inj = injects
 go()
 check(G.phase == "playing" and injects == inj, "Go: am Spot kein Rücksprung nötig")
 check(gb.hidden == 0x21, "im Versuch ist D-pad oben gesperrt (Marker geschützt)")
-land(500, 2)
+land(1000, 2)
 check(G.phase == "ready" and G.reason == "landed" and G.scores[1][1] == 1000 and G.next_player == 2,
-  "Line Battle: eine Line = ein Versuch (500 x2 = 1000), dann Max")
+  "Line Battle: eine Line = ein Versuch (1000 inkl. x2, nicht doppelt verrechnet), dann Max")
 skpos = {x = 60, y = 0, z = 10}
 go()
 check(injects == inj + 1 and inject_gap and inject_gap >= 500, "Max: Spiel springt per D-pad oben zum Marker, nach der Eingabesperre")
@@ -140,30 +143,38 @@ bail()
 check(G.phase == "ready" and G.reason == "set_failed" and G.next_player == 1 and G.scores[1][1] == nil,
   "Vorlegen gestürzt: ohne Wertung noch einmal")
 go()
--- Ari fährt zur Treppe (10..12), Kickflip, steht ihn, fährt weg
-skpos = P3(10, 0, 0); fire("trick_started", {at = P3(10, 0, 0)}); tick(200)
-skpos = P3(11, 0, 0); hud.line, hud.multiplier = 900, 2; tick(200)
-skpos = P3(12, 0, 0); fire("trick_landed", {name = "Kickflip", points = 900, multiplier = 2,
-  started_at = P3(10, 0, 0), landed_at = P3(12, 0, 0)}); tick(200)
-skpos = P3(25, 0, 0); tick(600); hud.line, hud.multiplier = 0, 1; tick(100)
+-- Trick abspielen: Start bei a, Landung bei b, Zähler danach v (inkl. Multiplikator)
+local function trick(a, b, v, mult, name)
+  skpos = a; hud.in_trick = true; fire("trick_started", {at = a}); tick(100)
+  skpos = P3((a.x + b.x) / 2, 1, (a.z + b.z) / 2); tick(100)
+  skpos = b; hud.in_trick = false; hud.line, hud.multiplier = v, mult or 1
+  fire("trick_landed", {name = name or "Kickflip", started_at = a, landed_at = b}); tick(50)
+end
+-- Ari: Kickflip über die Treppe (10 -> 12), steht ihn, fährt weg
+trick(P3(10, 0, 0), P3(12, 0, 0), 1800, 2, "Kickflip")
+check(G.phase == "playing", "direkt nach der Landung noch nicht gesetzt (Sturz abwarten)")
+tick(200); skpos = P3(25, 0, 0); tick(600)
 check(G.phase == "ready" and G.reason == "set" and G.scores[1][1] == 1800 and G.next_player == 2,
-  "Kombo gestanden: Spot vorgelegt, zählt als Aris Versuch (900 x2)")
+  "gestanden: Spot sofort gesetzt (ohne Line-Ende), zählt als Aris Versuch (1800)")
+hud.line, hud.multiplier = 0, 1; tick(100)
 local maxx = 0
 for _, p in ipairs(G.spot_path or {}) do if p.x > maxx then maxx = p.x end end
 check(G.spot_path and #G.spot_path >= 2 and maxx <= 12 and G.spot_tricks and G.spot_tricks[1] == "Kickflip",
-  "Spot = Bahn der Kombo (x 10..12, ohne das Wegfahren), Trickname gemerkt -> " .. maxx)
+  "Spot = Bahn des Tricks (x 10..12, ohne das Wegfahren), Trickname gemerkt -> " .. maxx)
+check(G.spot_ground and #G.spot_ground == #G.spot_path and G.spot_ground[1].y == 0,
+  "Hindernis per Raycast unter der Bahn gefunden")
 go()
 rings = 0; draws(3)
-check(rings > 0, "Spot-Bahn wird in der Welt gezeichnet")
--- Max: Kombo abseits zählt nicht, Versuch läuft weiter
-skpos = P3(30, 0, 0); fire("trick_started", {at = P3(30, 0, 0)}); tick(100)
-hud.line = 400; tick(300); hud.line = 0; tick(100)
-check(G.phase == "playing" and G.attempt_best == 0 and G.fx.miss, "Kombo abseits: zählt nicht, weiterfahren")
--- Max: Kombo über dieselbe Treppe (seitlich versetzt), mit Multiplikator
-skpos = P3(10.5, 0, 1.5); fire("trick_started", {at = P3(10.5, 0, 1.5)}); tick(100)
-check(G.combo and G.combo.near, "Kombo trifft den Spot")
-hud.line, hud.multiplier = 700, 3; tick(300); hud.line, hud.multiplier = 0, 1; tick(100)
-check(G.phase == "over" and G.scores[2][1] == 2100, "Kombo am Spot: 700 x3 = 2100, Max gewinnt")
+check(rings > 0, "Spot wird auf dem Hindernis markiert")
+-- Max: Trick abseits zählt nicht, Versuch läuft weiter
+trick(P3(30, 0, 0), P3(32, 0, 0), 400, 1, "Ollie"); tick(800)
+check(G.phase == "playing" and G.attempt_best == 0 and G.fx.miss, "Trick abseits: zählt nicht, weiterfahren")
+-- Max: Trick über dieselbe Treppe (seitlich versetzt), in derselben Kombo mit Multiplikator
+trick(P3(10.5, 0, 1.5), P3(12.5, 0, 1.5), 2100, 3, "Heelflip")
+check(G.combo and G.combo.near, "Trick trifft den Spot")
+tick(800)
+check(G.phase == "over" and G.scores[2][1] == 2100, "gestanden am Spot: 2100 (inkl. x3), Max gewinnt")
+hud.line, hud.multiplier = 0, 1; tick(100)
 press(0x1000); tick(1600); press(0x1000)
 check(G.phase == "idle", "A schließt das Ergebnis")
 
