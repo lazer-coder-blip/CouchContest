@@ -252,7 +252,7 @@ Jeder Schritt endet mit grüner Simulation, Installation und einem kurzen Test i
    Pinselstrich, Scrollen), Karten für Spot-Wahl und Rundensieg, neue Sounds `spot` und `round`,
    Seite „How to play“.
 7. **Veröffentlichung vorbereiten** – GitHub erledigt (öffentlich, englische README, deutsche
-   Entwickler-Doku in `docs/`); Thunderstore zurückgestellt:
+   Entwickler-Doku in `docs/`, `tools/package.sh`, Release v0.4.0 mit Zip); Thunderstore zurückgestellt:
    - Englische README mit Screenshots, Icon, Changelog.
    - `tools/package.sh` baut die Zip-Datei (Dateien im Wurzelverzeichnis, Prüfung der Manifest-Regeln).
    - Öffentliches GitHub-Repo `CouchContest` (wird `website_url`).
