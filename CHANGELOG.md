@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- New menu in the style of skate.'s pause menu: dark fade on the left, big uppercase entries, the brush
+  underline on the selection, scrolling.
+- "How to play" page in the menu.
+- New sounds: spot set and round won.
+- Trick names for the set spot also come from the score HUD's header.
+
 ## 0.3.2
 
 - Spot Battle: the spot is set the moment the picker lands their trick clean (no bail within 0.7 s),

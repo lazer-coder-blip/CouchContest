@@ -78,7 +78,7 @@ local function spot_set()
     G.spot = s.position
     G.spot_path, G.spot_tricks, G.spot_ground = nil, nil, nil
     G.fx.spot = C.now()
-    C.sfx("ready")
+    C.sfx("spot")
     if cfg.mode == "spot" then
         G.setting = true
         reskate.log("Couch Contest: start point set, " .. C.name_of(G.picker) .. " sets the spot")
@@ -169,6 +169,7 @@ local function finish_round()
     if cfg.rounds > 0 and r >= cfg.rounds then game_over(); return end
     C.set_phase("round_end")
     G.fx.round = C.now()
+    C.sfx("round")
     reskate.log(string.format("Couch Contest: round %d won by %s (%s)", r, C.name_of(G.round_winner), C.fmt(best)))
 end
 
@@ -209,7 +210,7 @@ local function end_attempt(why)
 
     if why == "bail" or why == "off" then G.fx.bail = t; C.sfx("bail")
     elseif why == "time" then G.fx.time = t; C.sfx("time")
-    elseif why == "set" then G.fx.best = t; C.sfx("best")
+    elseif why == "set" then G.fx.best = t; C.sfx("spot")
     elseif why == "landed" and G.last_value > 0 and not G.new_best then C.sfx("ready") end
     if G.new_best then G.fx.best = t; C.sfx("best") end
 
@@ -237,6 +238,7 @@ local function hud_value()
     local line = tonumber(s.line) or 0
     local mult = tonumber(s.multiplier) or 1
     if not cfg.multiplier and mult > 1 then line = line / mult end
+    if type(s.trick) == "string" and s.trick ~= "" then G.hud_trick = s.trick end
     local timer = tonumber(s.timer)
     if timer and timer > 0 then G.timer_seen = true end
     return line, s.in_trick == true, G.timer_seen and timer or nil
@@ -345,8 +347,15 @@ end
 
 -- Landung melden (trick_landed oder Anstieg des Zählers nach einem Trick); bestätigt wird sie im
 -- Tick, wenn LAND_CONFIRM_MS lang kein Sturz kam.
-local function note_landing(t)
-    if G.phase ~= "playing" or G.landing then return end
+local function note_landing(t, name)
+    if G.phase ~= "playing" then return end
+    -- Trickname: aus trick_landed, sonst die Überschrift des Score-HUDs
+    name = (name and name ~= "") and name or G.hud_trick
+    local c = G.combo
+    if c and name and #c.tricks < 12 and (#c.tricks == 0 or c.tricks[#c.tricks].name ~= name) then
+        table.insert(c.tricks, {name = name})
+    end
+    if G.landing then return end
     G.landing = {t = t}
 end
 
@@ -369,7 +378,7 @@ local function track_line()
         end
     end
     -- Zähler steigt, ohne dass ein Trick läuft: ein Trick ist gelandet
-    if v > (G.prev_v or 0) + 0.5 and not in_trick then note_landing(t) end
+    if v > (G.prev_v or 0) + 0.5 and not in_trick then combo_open(t - 1000); note_landing(t) end
     G.prev_v = v
     -- Line-Ende auch über die Restzeit erkennen (falls der Zähler nicht auf 0 fällt)
     local timed_out = false
@@ -483,8 +492,7 @@ reskate.on("trick_landed", function(e)
     if G.phase ~= "playing" or type(e) ~= "table" then return end
     local c = combo_open(C.now())
     c.t1 = C.now()
-    if #c.tricks < 12 then table.insert(c.tricks, {name = e.name}) end
-    note_landing(C.now())
+    note_landing(C.now(), type(e.name) == "string" and e.name or nil)
     if cfg.mode == "spot" and not G.setting and not c.near and (near_spot(e.started_at) or near_spot(e.landed_at)) then
         c.near = true
         G.fx.spot_on = C.now()

@@ -75,8 +75,17 @@ Deutsche Entwickler-Doku. Für Spieler: `README.md` (englisch). Ausbauplan: `PLA
   je Spieler Name und Summe; der Aktive (bzw. Wählende, Rundensieger) mit Pinselstrich und „+Punkte“.
 - Karten in der Mitte: Spot-Wahl (schrumpft nach 4 s zu einer Zeile, damit man frei fahren kann),
   Versuch („Press A to drop in“), Rundensieger, Ergebnis mit Konfetti. „GO“ mit Pinselstrich.
-- Sturz/Zeitende: rote Bildschirmränder. Das Menü behält einen dunklen Kasten.
-- Sound: `python3 tools/make_sfx.py` (numpy) erzeugt `go`, `bail`, `timeup`, `tick`, `ready`, `best`, `win`.
+- Sturz/Zeitende: rote Bildschirmränder.
+- Menü im Stil des Pause-Menüs von skate.: links ein dunkler Verlauf (`d:gradient`, 760 px) statt eines
+  Kastens, Titel „COUCH CONTEST“ (40), darunter Modus und Runde in Orange, Einträge in Großbuchstaben (24,
+  Zeile 38), Auswahl weiß mit gelbem Pinselstrich, Wert in einer Spalte bei x 470, ausgewählt gelb mit
+  „<  >“. Scrollt mit der Auswahl. Seite „How to play“ im selben Stil (A/B zurück). Die
+  Bildschirmtastatur behält ihren Kasten.
+- Sound: `python3 tools/make_sfx.py` (numpy, fester Zufallsstartwert, also reproduzierbar) erzeugt `go`,
+  `bail`, `timeup`, `tick`, `ready`, `best`, `win`, `spot` (Spot gesetzt, einrastende Quarte) und `round`
+  (Rundensieg, Moll nach Dur).
+- Tricknamen: aus `trick_landed.name`, sonst aus der Überschrift des Score-HUDs (`score.current().trick`);
+  im ersten Test kamen über `trick_landed` keine Namen an.
 
 ## Aufbau
 

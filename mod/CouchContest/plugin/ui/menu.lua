@@ -145,17 +145,18 @@ local function menu_items()
     table.insert(items, {id = "hidden", label = "Scoreboard", value = cfg.hidden and "Off" or "On"})
     table.insert(items, {id = "fps", label = "Frame rate", value = cfg.fps and "On" or "Off"})
     if G.battle_done and not C.running() then table.insert(items, {id = "last", label = "Last battle"}) end
+    table.insert(items, {id = "help", label = "How to play"})
     table.insert(items, {id = "off", label = "Turn off Couch Contest"})
     return items
 end
 
 local function close_menu()
-    M.open, M.kb = false, nil
+    M.open, M.kb, M.help = false, nil, false
     pad.swallow = C.now() + 250     -- Taste, die das Menü schloss, nicht ans Spiel durchlassen
 end
 
 local function open_menu()
-    M.open, M.kb, M.focus = true, nil, 1
+    M.open, M.kb, M.focus, M.help, M.scroll = true, nil, 1, false, 0
 end
 
 -- Couch Contest ganz an/aus. Aus: kein Overlay, keine Regeln, das Spiel bekommt alle Tasten (bis auf den
@@ -185,6 +186,7 @@ local function menu_activate(item, dir)
     elseif id == "mode" then change_mode(dir == 0 and 1 or dir)
     elseif id == "radius" then change_radius(dir == 0 and 1 or dir)
     elseif id == "last" then if dir == 0 then show_last(); close_menu() end
+    elseif id == "help" then if dir == 0 then M.help = true end
     elseif id == "players" then change_players(dir)
     elseif id == "rounds" then change_rounds(dir)
     elseif id == "attempts" then change_attempts(dir == 0 and 1 or dir)
@@ -238,6 +240,10 @@ end
 
 local function menu_input()
     if M.kb then keyboard_input(); return end
+    if M.help then
+        if C.pressed("a") or C.pressed("b") then M.help = false end
+        return
+    end
     local items = menu_items()
     if M.focus > #items then M.focus = #items end
     if C.pressed_repeat("up") then M.focus = (M.focus - 2) % #items + 1 end
@@ -280,29 +286,99 @@ local function draw_keyboard(d, k, W, H)
     C.text(d, x0 + pad, y0 + h - 36 * k, "X delete      Start done      B cancel", 13, T.muted, "left", T.body)
 end
 
+-- Menü im Stil des Pause-Menüs von skate.: links ein dunkler Verlauf statt eines Kastens, großer
+-- Titel, Einträge in Großbuchstaben; die Auswahl weiß mit dem gelben Pinselstrich darunter, ihr Wert
+-- gelb mit Pfeilen. Viele Einträge (8 Namen) scrollen mit der Auswahl.
+local MENU_X = 120             -- linke Kante (Pixel bei 1080 Zeilen)
+local VALUE_X = 470            -- Spalte der Werte
+local ROW_H = 38
+
+local function menu_backdrop(d, k, W, H)
+    local w = 760 * k
+    d:gradient(C.P(0, 0), C.P(w, H), {"#000000e0", "#00000000", "#00000000", "#000000e0"})
+end
+
+local function menu_title(d, k, H, title, sub)
+    local x = MENU_X * k
+    local y = H * 0.12
+    C.text(d, x, y, title, 40, T.text, "left", T.display)
+    if sub then C.text(d, x + 2 * k, y + 54 * k, sub, 18, T.label, "left", T.display) end
+end
+
+local function draw_help(d, k, W, H)
+    menu_backdrop(d, k, W, H)
+    menu_title(d, k, H, "HOW TO PLAY", "ONE CONTROLLER, TAKE TURNS")
+    local x, y = MENU_X * k, H * 0.12 + 110 * k
+    local blocks = {
+        {"LINE BATTLE", {
+            "The picker sets the start with the session marker (hold D-pad up).",
+            "Each attempt is one line from there: it ends when the game books it.",
+            "Best attempt is your round score. The round winner picks the next start.",
+        }},
+        {"SPOT BATTLE", {
+            "The picker sets a start point, then lands the next trick: that is the spot.",
+            "Everyone else has to land a trick on the same spot. Tricks elsewhere do not count.",
+            "Bail while setting and you set it again.",
+        }},
+        {"EVERY ATTEMPT", {
+            "Press A on the card: the game jumps back to the marker, then GO.",
+            "Points count with the multiplier, a bailed line counts up to the bail.",
+            "Most points after the last round wins.",
+        }},
+    }
+    for _, b in ipairs(blocks) do
+        C.text(d, x, y, b[1], 20, T.label, "left", T.display)
+        y = y + 32 * k
+        for _, line in ipairs(b[2]) do
+            C.text(d, x, y, line, 17, C.alpha(T.text, 0.85), "left", T.body)
+            y = y + 26 * k
+        end
+        y = y + 18 * k
+    end
+    C.text(d, x, H - 90 * k, "B back", 15, T.muted, "left", T.body)
+end
+
 local function draw_menu(d, k, W, H)
     if M.kb then draw_keyboard(d, k, W, H); return end
+    if M.help then draw_help(d, k, W, H); return end
     local items = menu_items()
-    local pad = T.pad * k * 1.4
-    local row_h = 32 * k
-    local w = 380 * k
-    local h = 72 * k + #items * row_h + 48 * k
-    local x0, y0 = W / 2 - w / 2, H / 2 - h / 2
-    local x1 = x0 + w
-    C.panel(d, k, x0, y0, x1, y0 + h)
-    C.text(d, x0 + pad, y0 + 18 * k, "Couch Contest", 24, T.text, "left", T.display)
-    C.hairline(d, k, x0 + pad, x1 - pad, y0 + 60 * k)
-    for i, item in ipairs(items) do
-        local y = y0 + 72 * k + (i - 1) * row_h
+    menu_backdrop(d, k, W, H)
+    local sub
+    if C.running() then
+        sub = string.upper(C.MODE_NAMES[cfg.mode]) .. (cfg.rounds > 0
+            and string.format("   ROUND %d/%d", G.round, cfg.rounds) or string.format("   ROUND %d", G.round))
+    else
+        sub = "LOCAL BATTLES"
+    end
+    menu_title(d, k, H, "COUCH CONTEST", sub)
+    local x, vx = MENU_X * k, VALUE_X * k
+    local top = H * 0.12 + 110 * k
+    local rows = math.max(4, math.floor((H / k - top / k - 130) / ROW_H))
+    M.scroll = M.scroll or 0
+    if M.focus - 1 < M.scroll then M.scroll = M.focus - 1 end
+    if M.focus > M.scroll + rows then M.scroll = M.focus - rows end
+    M.scroll = math.clamp(M.scroll, 0, math.max(0, #items - rows))
+    for i = M.scroll + 1, math.min(#items, M.scroll + rows) do
+        local item = items[i]
+        local y = top + (i - M.scroll - 1) * ROW_H * k
         local sel = i == M.focus
-        if sel then C.marker(d, k, x0, y + 2 * k, row_h - 10 * k) end
-        C.text(d, x0 + pad, y, item.label, 17, sel and T.text or T.muted, "left", T.figure)
+        local label = string.upper(item.label)
+        if sel then
+            local w = C.text_width(d, label, 24, T.display)
+            C.brush(d, k, x - 6 * k, x + w + 8 * k, y + 27 * k, 7 * k, 1, 0.95)
+        end
+        C.text(d, x, y, label, 24, sel and T.text or C.alpha(T.text, 0.55), "left", T.display)
         if item.value then
-            local c = sel and T.signal or (item.quiet and T.muted or T.text)
-            C.text(d, x1 - pad, y, item.value, 17, c, "right", T.figure)
+            local value = sel and ("<  " .. item.value .. "  >") or item.value
+            local c = sel and T.signal or (item.quiet and C.alpha(T.text, 0.35) or C.alpha(T.text, 0.7))
+            C.text(d, vx, y + 2 * k, value, 21, c, "left", T.figure)
         end
     end
-    C.text(d, x0 + pad, y0 + h - 36 * k, "B to close", 13, T.muted, "left", T.body)
+    if M.scroll > 0 then C.text(d, x, top - 30 * k, "...", 18, T.muted, "left", T.display) end
+    if M.scroll + rows < #items then
+        C.text(d, x, top + rows * ROW_H * k, "...", 18, T.muted, "left", T.display)
+    end
+    C.text(d, x, H - 90 * k, "A select      Left/Right change      B close", 15, T.muted, "left", T.body)
 end
 
 C.change_attempts = change_attempts

@@ -51,7 +51,8 @@ local drawn = 0
 local d = {size = function() return {x = 2560, y = 1440} end,
   text = function() drawn = drawn + 1 end, rect = function() end,
   poly = function(_, pts) assert(#pts >= 3 and #pts <= 64) end,
-  world_line = function() rings = (rings or 0) + 1 end, world_text = function() drawn = drawn + 1 end,
+  world_line = function() rings = (rings or 0) + 1 end,
+  gradient = function(_, a, b, cols) assert(#cols == 4) end, world_text = function() drawn = drawn + 1 end,
   measure = function(_, s, st) return {x = #s * st.size * 0.6, y = st.size} end}
 
 local G, CFG, MENU
@@ -255,6 +256,15 @@ check(MENU.kb ~= nil, "Bildschirmtastatur offen")
 press(0x1000); press(0x8); press(0x1000)  -- A, rechts, A -> "Ab"
 press(0x10)                               -- Start: fertig
 check(CFG.names[1] == "Ab", "Name per Controller gesetzt -> " .. tostring(CFG.names[1]))
+for i = 1, 40 do fire("draw", d) end      -- Menü zeichnen (mit Scrollen)
+local before_help = MENU.focus
+for i = 1, 30 do press(0x2) end           -- ganz nach unten (läuft im Kreis)
+MENU.focus = 0; press(0x1)                -- von oben nach oben: letzter Eintrag = How to play
+press(0x1000)
+check(MENU.help, "How to play öffnet")
+for i = 1, 5 do fire("draw", d) end
+press(0x2000)
+check(not MENU.help and MENU.open, "B schließt How to play, Menü bleibt offen")
 press(0x20)                               -- Select: Menü zu
 check(not MENU.open, "Select schließt Menü")
 tick(400)

@@ -60,6 +60,7 @@ During an attempt, D-pad up is reserved, so nobody can move the spot.
 - **Spot size:** how close a combo has to come to the spot in Spot Battle, 3 m by default.
 - **Multiplier, Sound, Scoreboard, Frame rate:** on or off.
 - **Last battle:** shows the last result again.
+- **How to play:** the rules of both modes in short.
 - **Turn off Couch Contest:** gives the controller back completely. Double-tap Select to turn it on again.
 
 ## Development

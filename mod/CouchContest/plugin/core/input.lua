@@ -23,6 +23,8 @@ local M = {
     open = false,
     focus = 1,
     kb = nil,                      -- Bildschirmtastatur: {player, text, row, col}
+    help = false,                  -- Seite "How to play"
+    scroll = 0,                    -- erster sichtbarer Eintrag - 1
 }
 local pad = {bits = 0, prev = 0, sel = "idle", sel_at = 0,
     repeat_at = {}, hidden = -1, held = -1, paused = nil, swallow = 0, writing = false}

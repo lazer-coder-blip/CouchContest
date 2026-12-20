@@ -11,7 +11,7 @@ import wave
 import numpy as np
 
 RATE = 44100
-OUT = os.path.join(os.path.dirname(__file__), "..", "mod", "Regale", "sfx")
+OUT = os.path.join(os.path.dirname(__file__), "..", "mod", "CouchContest", "sfx")
 rng = np.random.default_rng(11)
 
 
@@ -177,6 +177,26 @@ def win():
     write("win.wav", reverb(buf, 2.2, 0.3, 3000)[: n_of(4.5)], peak=0.8)
 
 
+def spot():
+    # Spot steht: kurzer, trockener Schlag und eine einrastende Quarte, die schnell abklingt
+    buf = np.zeros(n_of(0.8))
+    place(buf, sat(kick(120, 60, 0.3, 0.08), 1.8) * 0.8, 0.0)
+    click = highpass(noise(0.02), 2500) * env(n_of(0.02), 0.0005, 0.005) * 0.35
+    place(buf, click, 0.0)
+    place(buf, chord((146.8, 196.0), 0.35, 1400, 0.003, 0.09), 0.06)
+    place(buf, chord((196.0, 261.6), 0.45, 1600, 0.003, 0.12), 0.16)
+    write("spot.wav", reverb(buf, 0.9, 0.2, 3000)[: n_of(1.1)], peak=0.65)
+
+
+def round_won():
+    # Runde gewonnen: tiefer Schlag, dann zwei warme Akkorde (Moll nach Dur), kürzer als der Sieg
+    buf = np.zeros(n_of(1.9))
+    place(buf, sat(kick(95, 40, 0.6, 0.22), 2.0), 0.0)
+    place(buf, chord((110.0, 130.8, 164.8, 220.0), 0.6, 1200, 0.01, 0.25), 0.04)
+    place(buf, chord((98.0, 146.8, 196.0, 246.9), 1.3, 1500, 0.05, 0.6, detune=0.006), 0.42)
+    write("round.wav", reverb(buf, 1.6, 0.28, 3000)[: n_of(2.6)], peak=0.75)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     go()
@@ -186,3 +206,5 @@ if __name__ == "__main__":
     ready()
     best()
     win()
+    spot()
+    round_won()

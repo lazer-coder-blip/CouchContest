@@ -248,7 +248,9 @@ Jeder Schritt endet mit grüner Simulation, Installation und einem kurzen Test i
 5. **Spot Battle** – erledigt, nach Rückmeldung umgebaut (2026-12-20): Marker = Startpunkt, der Wählende
    legt den Spot mit seiner nächsten gestandenen Kombo vor, deren Bahn ist der Spot (Linie in der Welt),
    die anderen müssen ihr auf 3 m nahekommen. Offen: Trick-Kette groß anzeigen, im Spiel prüfen.
-6. **Design:** Menü neu, Karten für Spot-Wahl und Rundensieg, neue Sounds, „How to play“.
+6. **Design** – erledigt (2026-12-20): Menü im Stil des Pause-Menüs (Verlauf, Großbuchstaben,
+   Pinselstrich, Scrollen), Karten für Spot-Wahl und Rundensieg, neue Sounds `spot` und `round`,
+   Seite „How to play“.
 7. **Veröffentlichung vorbereiten** – GitHub erledigt (öffentlich, englische README, deutsche
    Entwickler-Doku in `docs/`); Thunderstore zurückgestellt:
    - Englische README mit Screenshots, Icon, Changelog.
