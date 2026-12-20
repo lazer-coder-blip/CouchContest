@@ -8,14 +8,16 @@ at the bottom left.
 
 - **Line Battle.** Each attempt is one line from the spot. The attempt ends when the game books the line,
   or on a bail. A timer (60 s by default) only makes sure it ends.
-- **Spot Battle.** The picker sets a start point and then *sets the spot*: the next trick they land (a grind,
-  a flip down the stairs, anything) is the spot. The moment it is landed clean, Couch Contest finds the
-  obstacle under it and marks it with a thin dashed line. Everyone else must land a trick on the same spot,
-  within 3 m by default. Tricks elsewhere do not count. If the picker bails while setting, they try again
-  without a score. The landed set counts as their first attempt. The timer is 20 s by default.
+- **Spot Battle.** The picker sets a start point and then *sets the spot*: the next trick they land on
+  something (a grind, a gap, stairs, a ledge) is the spot. Small ollies or flips on flat ground and small
+  stairs on the way there are just the approach and are ignored. The moment the trick is landed clean,
+  Couch Contest finds the obstacle under it and marks it with a thin dashed line. Everyone else must land
+  a trick on the same spot; a bail does not count, and tricks elsewhere do not count. If the picker bails
+  while setting, they try again without a score. The landed set counts as their first attempt. The timer
+  is 20 s by default.
 
-Both modes score the line as the game shows it, points × multiplier. A line you bail counts up to the
-bail.
+Both modes score the line as the game shows it, points × multiplier. In Line Battle a line you bail
+counts up to the bail.
 
 ## How a battle works
 
@@ -50,20 +52,20 @@ During an attempt, D-pad up is reserved, so nobody can move the spot.
 - **A on the card:** start your attempt.
 - **Ctrl+F5:** open the menu from the keyboard.
 - **Console:** type `contest help` for `start`, `mode line|spot`, `players`, `rounds`, `attempts`, `time`,
-  `radius`, `names`, `skip`, `reset`, `on`/`off` and `status`.
+  `names`, `skip`, `reset`, `on`/`off` and `status`.
 
 ## Settings
 
-- **Mode:** Line Battle or Spot Battle.
-- **Players:** 1–8.
-- **Rounds:** 3 by default, or endless.
-- **Attempts:** attempts per player and round, 2 by default.
-- **Time:** time per attempt for the current mode.
-- **Spot size:** how close a combo has to come to the spot in Spot Battle, 3 m by default.
-- **Multiplier, Sound, Scoreboard, Frame rate:** on or off.
+- **Battle**
+  - **Mode:** Line Battle or Spot Battle.
+  - **Rounds:** 3 by default, or endless.
+  - **Attempts:** attempts per player and round, 2 by default.
+  - **Time:** time per attempt for the current mode, 5 s to 5 min in 5 s steps.
+- **Players:** up to 4. A renames a player, X removes one, "+ Add player" adds one.
+- **Options:** Multiplier, Sound, Scoreboard, on or off.
 - **Last battle:** shows the last result again.
 - **How to play:** the rules of both modes in short.
-- **Turn off Couch Contest:** gives the controller back completely. Double-tap Select to turn it on again.
+- **Turn off:** gives the controller back completely. Double-tap Select to turn it on again.
 
 ## Development
 

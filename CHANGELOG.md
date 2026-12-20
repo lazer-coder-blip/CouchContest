@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+- Spot Battle tells the spot from the approach: a trick counts as the spot if it has a grind, a drop or
+  step up of 0.6 m, goes over something or is in the air for 1 s. Small ollies and flips on flat ground
+  and small stairs are ignored. The spot path starts at that trick, not at the approach.
+- Spot Battle only scores a landed trick; bails and line ends never score.
+- Spot size is automatic (no menu entry, no `radius` command).
+- Menu in groups (Battle, Players, Options), values aligned with their labels.
+- Players: up to 4, rename with A, remove with X, "+ Add player".
+- Time: 5 s to 5 min in 5 s steps. Frame rate moved to the console (`contest fps`).
+
 ## 0.4.0
 
 - New menu in the style of skate.'s pause menu: dark fade on the left, big uppercase entries, the brush

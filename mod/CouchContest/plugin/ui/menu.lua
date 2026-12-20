@@ -11,7 +11,7 @@ local cfg = C.cfg
 ---------------------------------------------------------------------------------------------------
 local function change_players(delta)
     if C.running() then return end
-    cfg.players = math.clamp(cfg.players + delta, 1, 8)
+    cfg.players = math.clamp(cfg.players + delta, 1, C.MAX_PLAYERS)
     C.save_cfg()
 end
 
@@ -27,23 +27,19 @@ local function change_attempts(delta)
     C.save_cfg()
 end
 
--- nächster Wert aus einer Liste (läuft im Kreis), ausgehend vom größten Eintrag <= current
-local function step_choice(list, current, delta)
-    local idx = 1
-    for i, v in ipairs(list) do if v <= current then idx = i end end
-    return list[(idx - 1 + delta) % #list + 1]
-end
-
--- Zeit des eingestellten Modus
+-- Zeit des eingestellten Modus: 5 s bis 5 min in 5-s-Schritten (Taste halten wiederholt)
 local function change_time(delta)
     local key = cfg.mode == "spot" and "spot_time" or "time"
-    cfg[key] = step_choice(C.TIME_CHOICES, cfg[key], delta)
+    cfg[key] = math.clamp((cfg[key] or 60) + delta * C.TIME_STEP, C.TIME_MIN, C.TIME_MAX)
     C.save_cfg()
 end
 
-local function change_radius(delta)
-    if C.running() then return end
-    cfg.spot_radius = step_choice(C.RADIUS_CHOICES, cfg.spot_radius, delta)
+-- Spieler p entfernen (die Namen dahinter rücken auf)
+local function remove_player(p)
+    if C.running() or cfg.players <= 1 then return end
+    for i = p, C.MAX_PLAYERS - 1 do cfg.names[i] = cfg.names[i + 1] end
+    cfg.names[C.MAX_PLAYERS] = nil
+    cfg.players = cfg.players - 1
     C.save_cfg()
 end
 
@@ -57,9 +53,8 @@ end
 
 local function time_label(s)
     if s <= 0 then return "Off" end
-    if s % 60 == 0 then return string.format("%d min", math.floor(s / 60)) end
-    if s > 60 then return string.format("%d:%02d", math.floor(s / 60), s % 60) end
-    return string.format("%d s", s)
+    if s < 60 then return string.format("%d s", s) end
+    return string.format("%d:%02d", math.floor(s / 60), s % 60)
 end
 
 -- Den laufenden bzw. wartenden Versuch überspringen: der Nächste ist dran.
@@ -117,36 +112,41 @@ local function utf8_drop_last(s)
     return string.sub(s, 1, i - 1)
 end
 
+-- Einträge in Gruppen; {header = ...} ist eine Überschrift und nicht wählbar.
 local function menu_items()
     local items = {}
+    local function add(it) table.insert(items, it) end
+    local function onoff(v) return v and "On" or "Off" end
     if C.running() then
         if G.phase == "ready" or G.phase == "countdown" or G.phase == "playing" then
-            table.insert(items, {id = "skip", label = "Skip turn"})
+            add({id = "skip", label = "Skip turn"})
         end
-        table.insert(items, {id = "stop", label = "End battle"})
+        add({id = "stop", label = "End battle"})
+        add({header = "Options"})
+        add({id = "time", label = "Time", value = time_label(C.attempt_time())})
+        add({id = "sound", label = "Sound", value = onoff(cfg.sound)})
+        add({id = "hidden", label = "Scoreboard", value = onoff(not cfg.hidden)})
     else
-        table.insert(items, {id = "start", label = "Start battle"})
-        table.insert(items, {id = "mode", label = "Mode", value = C.MODE_NAMES[cfg.mode]})
-        table.insert(items, {id = "players", label = "Players", value = tostring(cfg.players)})
-        table.insert(items, {id = "rounds", label = "Rounds", value = cfg.rounds > 0 and tostring(cfg.rounds) or "Endless"})
-        table.insert(items, {id = "attempts", label = "Attempts", value = tostring(cfg.attempts)})
-        if cfg.mode == "spot" then
-            table.insert(items, {id = "radius", label = "Spot size", value = string.format("%g m", cfg.spot_radius)})
+        add({id = "start", label = "Start battle", big = true})
+        add({header = "Battle"})
+        add({id = "mode", label = "Mode", value = C.MODE_NAMES[cfg.mode]})
+        add({id = "rounds", label = "Rounds", value = cfg.rounds > 0 and tostring(cfg.rounds) or "Endless"})
+        add({id = "attempts", label = "Attempts", value = tostring(cfg.attempts)})
+        add({id = "time", label = "Time", value = time_label(C.attempt_time())})
+        add({header = "Players"})
+        for p = 1, cfg.players do
+            add({id = "player", player = p, label = C.name_of(p), value = "P" .. p, quiet = true})
         end
+        if cfg.players < C.MAX_PLAYERS then add({id = "add", label = "+ Add player"}) end
+        add({header = "Options"})
+        add({id = "multi", label = "Multiplier", value = onoff(cfg.multiplier)})
+        add({id = "sound", label = "Sound", value = onoff(cfg.sound)})
+        add({id = "hidden", label = "Scoreboard", value = onoff(not cfg.hidden)})
     end
-    table.insert(items, {id = "time", label = "Time", value = time_label(C.attempt_time())})
-    for p = 1, cfg.players do
-        local n = cfg.names[p]
-        table.insert(items, {id = "name", player = p, label = "Player " .. p,
-            value = (n and n ~= "") and n or "Rename", quiet = not (n and n ~= "")})
-    end
-    table.insert(items, {id = "multi", label = "Multiplier", value = cfg.multiplier and "On" or "Off"})
-    table.insert(items, {id = "sound", label = "Sound", value = cfg.sound and "On" or "Off"})
-    table.insert(items, {id = "hidden", label = "Scoreboard", value = cfg.hidden and "Off" or "On"})
-    table.insert(items, {id = "fps", label = "Frame rate", value = cfg.fps and "On" or "Off"})
-    if G.battle_done and not C.running() then table.insert(items, {id = "last", label = "Last battle"}) end
-    table.insert(items, {id = "help", label = "How to play"})
-    table.insert(items, {id = "off", label = "Turn off Couch Contest"})
+    add({header = ""})
+    if G.battle_done and not C.running() then add({id = "last", label = "Last battle"}) end
+    add({id = "help", label = "How to play"})
+    add({id = "off", label = "Turn off"})
     return items
 end
 
@@ -184,14 +184,17 @@ local function menu_activate(item, dir)
     elseif id == "skip" then skip(); close_menu()
     elseif id == "stop" then stop_game(); M.focus = 1
     elseif id == "mode" then change_mode(dir == 0 and 1 or dir)
-    elseif id == "radius" then change_radius(dir == 0 and 1 or dir)
     elseif id == "last" then if dir == 0 then show_last(); close_menu() end
     elseif id == "help" then if dir == 0 then M.help = true end
-    elseif id == "players" then change_players(dir)
+    elseif id == "add" then
+        if dir == 0 and not C.running() and cfg.players < C.MAX_PLAYERS then
+            change_players(1)
+            M.kb = {player = cfg.players, text = "", row = 1, col = 1}
+        end
     elseif id == "rounds" then change_rounds(dir)
     elseif id == "attempts" then change_attempts(dir == 0 and 1 or dir)
     elseif id == "time" then change_time(dir == 0 and 1 or dir)
-    elseif id == "name" then
+    elseif id == "player" then
         if dir == 0 then
             -- leeres Feld; B bricht ab und lässt den alten Namen stehen
             M.kb = {player = item.player, text = "", row = 1, col = 1}
@@ -199,7 +202,6 @@ local function menu_activate(item, dir)
     elseif id == "multi" then cfg.multiplier = not cfg.multiplier; C.save_cfg()
     elseif id == "sound" then cfg.sound = not cfg.sound; C.save_cfg(); C.sfx("ready")
     elseif id == "hidden" then toggle_hidden()
-    elseif id == "fps" then cfg.fps = not cfg.fps; C.save_cfg()
     elseif id == "off" then if dir == 0 then set_enabled(false); pad.swallow = C.now() + 250 end end
 end
 
@@ -245,10 +247,24 @@ local function menu_input()
         return
     end
     local items = menu_items()
-    if M.focus > #items then M.focus = #items end
-    if C.pressed_repeat("up") then M.focus = (M.focus - 2) % #items + 1 end
-    if C.pressed_repeat("down") then M.focus = M.focus % #items + 1 end
+    M.focus = math.clamp(M.focus, 1, #items)
+    -- Überschriften überspringen
+    local function move(dir)
+        for _ = 1, #items do
+            M.focus = (M.focus - 1 + dir) % #items + 1
+            if not items[M.focus].header then return end
+        end
+    end
+    if items[M.focus].header then move(1) end
+    if C.pressed_repeat("up") then move(-1) end
+    if C.pressed_repeat("down") then move(1) end
     local item = items[M.focus]
+    if M.open and C.pressed("x") and item.id == "player" then
+        remove_player(item.player)
+        items = menu_items()
+        if M.focus > #items or items[M.focus].header then move(-1) end
+        return
+    end
     if C.pressed_repeat("left") then menu_activate(item, -1) end
     if C.pressed_repeat("right") then menu_activate(item, 1) end
     if M.open and C.pressed("a") then menu_activate(item, 0) end
@@ -290,8 +306,7 @@ end
 -- Titel, Einträge in Großbuchstaben; die Auswahl weiß mit dem gelben Pinselstrich darunter, ihr Wert
 -- gelb mit Pfeilen. Viele Einträge (8 Namen) scrollen mit der Auswahl.
 local MENU_X = 120             -- linke Kante (Pixel bei 1080 Zeilen)
-local VALUE_X = 470            -- Spalte der Werte
-local ROW_H = 38
+local VALUE_X = 430            -- Spalte der Werte
 
 local function menu_backdrop(d, k, W, H)
     local w = 760 * k
@@ -316,9 +331,9 @@ local function draw_help(d, k, W, H)
             "Best attempt is your round score. The round winner picks the next start.",
         }},
         {"SPOT BATTLE", {
-            "The picker sets a start point, then lands the next trick: that is the spot.",
-            "Everyone else has to land a trick on the same spot. Tricks elsewhere do not count.",
-            "Bail while setting and you set it again.",
+            "The picker sets a start point, then lands a trick on something: that is the spot.",
+            "A grind, a gap, stairs, a ledge. Small ollies on flat ground are just the approach.",
+            "Everyone else has to land a trick on the same spot. You have to land it.",
         }},
         {"EVERY ATTEMPT", {
             "Press A on the card: the game jumps back to the marker, then GO.",
@@ -338,6 +353,18 @@ local function draw_help(d, k, W, H)
     C.text(d, x, H - 90 * k, "B back", 15, T.muted, "left", T.body)
 end
 
+-- Fußzeile passend zum gewählten Eintrag
+local function menu_hint(item)
+    if item.id == "player" then
+        return cfg.players > 1 and not C.running() and "A rename      X remove      B close" or "A rename      B close"
+    end
+    if item.value then return "Left/Right change      B close" end
+    return "A select      B close"
+end
+
+local ROW = 36
+local HEAD = 46                -- Überschrift samt Abstand davor
+
 local function draw_menu(d, k, W, H)
     if M.kb then draw_keyboard(d, k, W, H); return end
     if M.help then draw_help(d, k, W, H); return end
@@ -352,33 +379,54 @@ local function draw_menu(d, k, W, H)
     end
     menu_title(d, k, H, "COUCH CONTEST", sub)
     local x, vx = MENU_X * k, VALUE_X * k
-    local top = H * 0.12 + 110 * k
-    local rows = math.max(4, math.floor((H / k - top / k - 130) / ROW_H))
-    M.scroll = M.scroll or 0
-    if M.focus - 1 < M.scroll then M.scroll = M.focus - 1 end
-    if M.focus > M.scroll + rows then M.scroll = M.focus - rows end
-    M.scroll = math.clamp(M.scroll, 0, math.max(0, #items - rows))
-    for i = M.scroll + 1, math.min(#items, M.scroll + rows) do
-        local item = items[i]
-        local y = top + (i - M.scroll - 1) * ROW_H * k
-        local sel = i == M.focus
-        local label = string.upper(item.label)
-        if sel then
-            local w = C.text_width(d, label, 24, T.display)
-            C.brush(d, k, x - 6 * k, x + w + 8 * k, y + 27 * k, 7 * k, 1, 0.95)
-        end
-        C.text(d, x, y, label, 24, sel and T.text or C.alpha(T.text, 0.55), "left", T.display)
-        if item.value then
-            local value = sel and ("<  " .. item.value .. "  >") or item.value
-            local c = sel and T.signal or (item.quiet and C.alpha(T.text, 0.35) or C.alpha(T.text, 0.7))
-            C.text(d, vx, y + 2 * k, value, 21, c, "left", T.figure)
+    local top = H * 0.12 + 112 * k
+    local bottom = H - 130 * k
+    -- Lage aller Einträge (in Pixeln bei k = 1), dann so verschieben, dass die Auswahl sichtbar ist
+    local ys, y = {}, 0
+    for i, it in ipairs(items) do
+        if it.header then
+            y = y + (i > 1 and 14 or 0)
+            ys[i] = y
+            y = y + (it.header ~= "" and HEAD - 14 or 0)
+        else
+            ys[i] = y
+            y = y + (it.big and ROW + 8 or ROW)
         end
     end
-    if M.scroll > 0 then C.text(d, x, top - 30 * k, "...", 18, T.muted, "left", T.display) end
-    if M.scroll + rows < #items then
-        C.text(d, x, top + rows * ROW_H * k, "...", 18, T.muted, "left", T.display)
+    local view = (bottom - top) / k
+    local fy = ys[M.focus] or 0
+    local shift = math.clamp(fy + ROW * 2 - view, 0, math.max(0, y - view))
+    for i, it in ipairs(items) do
+        local iy = ys[i] - shift
+        if iy >= -4 and iy + ROW <= view + 4 then
+            local py = top + iy * k
+            if it.header then
+                if it.header ~= "" then
+                    C.text(d, x, py + 6 * k, string.upper(it.header), 17, T.label, "left", T.display)
+                end
+            else
+                local sel = i == M.focus
+                local size = it.big and 30 or 23
+                local label = string.upper(it.label)
+                if sel then
+                    local w = C.text_width(d, label, size, T.display)
+                    C.brush(d, k, x - 6 * k, x + w + 8 * k, py + (size + 4) * k, 7 * k, 1, 0.95)
+                end
+                C.text(d, x, py, label, size, sel and T.text or C.alpha(T.text, 0.6), "left", T.display)
+                if it.value then
+                    local c
+                    if sel and not it.quiet then c = T.signal
+                    elseif it.quiet then c = C.alpha(T.text, 0.35)
+                    else c = C.alpha(T.text, 0.75) end
+                    local value = (sel and not it.quiet) and ("<  " .. it.value .. "  >") or it.value
+                    C.text(d, vx, py, string.upper(value), size, c, "left", T.display)
+                end
+            end
+        end
     end
-    C.text(d, x, H - 90 * k, "A select      Left/Right change      B close", 15, T.muted, "left", T.body)
+    if shift > 0 then C.text(d, x, top - 26 * k, "...", 18, T.muted, "left", T.display) end
+    if shift + view < y then C.text(d, x, bottom + 4 * k, "...", 18, T.muted, "left", T.display) end
+    C.text(d, x, H - 90 * k, menu_hint(items[M.focus] or {}), 15, T.muted, "left", T.body)
 end
 
 C.change_attempts = change_attempts

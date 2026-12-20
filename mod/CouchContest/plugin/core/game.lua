@@ -12,10 +12,11 @@ local cfg = C.cfg
 -- Rundenwert je Spieler: sein bester Versuch. Rundensieger: höchster Wert (Gleichstand: wer ihn
 -- zuerst erreicht hat). Battle-Sieger: höchste Summe der Rundenwerte.
 --   Line Battle: Ein Versuch ist eine Line. Er endet, sobald der Line-Zähler sie bucht.
---   Spot Battle: Der Wählende setzt den Startpunkt und legt den Spot vor: seine nächste Kombo, die er
---                steht (Grind, Flip, Treppe ...), ist der Spot. Ihre Bahn wird aufgezeichnet; sie zählt
+--   Spot Battle: Der Wählende setzt den Startpunkt und legt den Spot vor: sein nächster Trick an etwas
+--                (Grind, Gap, Treppe, Ledge), den er steht, ist der Spot; kleine Ollies auf flachem
+--                Boden sind Anfahrt (classify). Ihre Bahn wird aufgezeichnet; sie zählt
 --                als sein erster Versuch. Stürzt er, legt er neu vor (ohne Wertung). Die anderen
---                müssen eine Kombo fahren, deren Bahn der vorgelegten nahekommt (spot_radius); Kombos
+--                müssen einen Trick stehen, dessen Bahn der vorgelegten nahekommt (SPOT_NEAR_M); Tricks
 --                abseits zählen nicht, der Versuch läuft dann weiter, bis die Zeit um ist.
 -- Die Zeit begrenzt jeden Versuch nur. Eine laufende Line zählt beim Zeitende mit ihrem Wert, eine
 -- Line mit Sturz zählt bis zum Sturz.
@@ -143,8 +144,9 @@ end
 
 -- Zählt die laufende Line? Im Spot Battle nur, wenn die Kombo den Spot getroffen hat (oder gerade
 -- vorgelegt wird).
+-- Im Spot Battle zählt nur ein gestandener Trick am Spot (check_landing), nie die Line an sich
 local function line_counts()
-    return cfg.mode ~= "spot" or G.setting or (G.combo ~= nil and G.combo.near)
+    return cfg.mode ~= "spot"
 end
 
 local function game_over()
@@ -254,6 +256,12 @@ local TRAIL_MS = 100
 local TRAIL_MAX = 400          -- 40 s
 local PATH_MAX = 40            -- so viele Punkte höchstens in der Spot-Bahn
 local LAND_CONFIRM_MS = 700    -- so lange nach der Landung kein Sturz: gestanden
+local SPOT_NEAR_M = 2.5        -- so nah muss ein Trick der vorgelegten Bahn kommen (automatisch, kein Menü)
+-- Was ist ein Spot, was nur Anfahrt? Ein Trick zählt als Spot, wenn eins davon zutrifft:
+local SPOT_DROP_M = 0.6        -- Höhenunterschied Absprung/Landung (Treppe, Gap, Ledge hoch)
+local SPOT_OVER_M = 0.3        -- unter der Bahn lag etwas, das höher war als Absprung und Landung
+local SPOT_AIR_MS = 1000       -- so lange in der Luft (großer Sprung, Rampe)
+-- oder er enthielt einen Grind. Kleiner Ollie/Flip auf flachem Boden, kleine Treppe = Anfahrt.
 local next_trail = 0
 
 local function combo_open(t0)
@@ -277,21 +285,27 @@ end
 local function near_spot(p)
     local path = G.spot_path
     if not path or not p then return false end
-    if #path == 1 then return C.distance(p, path[1]) <= cfg.spot_radius end
+    if #path == 1 then return C.distance(p, path[1]) <= SPOT_NEAR_M end
     for i = 2, #path do
-        if seg_distance(p, path[i - 1], path[i]) <= cfg.spot_radius then return true end
+        if seg_distance(p, path[i - 1], path[i]) <= SPOT_NEAR_M then return true end
     end
     return false
 end
 
 -- Bahn der laufenden Kombo aus der Aufzeichnung (höchstens PATH_MAX Punkte)
-local function combo_path()
+local function window(t0, t1)
+    local out = {}
+    for _, s in ipairs(G.trail) do
+        if s.t >= t0 and s.t <= t1 then table.insert(out, s) end
+    end
+    return out
+end
+
+local function combo_path(t0, t1)
     local c = G.combo
     if not c then return nil end
     local pts = {}
-    for _, s in ipairs(G.trail) do
-        if s.t >= c.t0 - 300 and s.t <= c.t1 + 150 then table.insert(pts, s.pos) end
-    end
+    for _, s in ipairs(window(t0 or c.t0 - 300, t1 or c.t1 + 150)) do table.insert(pts, s.pos) end
     if #pts == 0 then
         local s = C.skater_now()
         if s then pts[1] = s.position end
@@ -306,6 +320,12 @@ end
 
 -- Hindernis unter der Bahn: von jedem Punkt senkrecht nach unten tasten (world.raycast). Die
 -- Treffer liegen auf der Oberfläche, über die der Trick ging (Rail, Ledge, Treppe, Boden).
+local function ground_at(p)
+    local ok, hit = pcall(reskate.world.raycast, vector.create(p.x, p.y + 0.3, p.z), vector.create(p.x, p.y - 4, p.z))
+    if ok and type(hit) == "table" and hit.y then return hit end
+    return nil
+end
+
 local function ground_under(path)
     local out = {}
     for _, p in ipairs(path) do
@@ -318,8 +338,8 @@ local function ground_under(path)
 end
 
 -- Vorgelegter Trick steht: seine Bahn ist der Spot, die Oberfläche darunter das Hindernis
-local function define_spot()
-    G.spot_path = combo_path()
+local function define_spot(t0, t1)
+    G.spot_path = combo_path(t0, t1)
     G.spot_ground = G.spot_path and ground_under(G.spot_path) or nil
     local names = {}
     for _, tr in ipairs(G.combo and G.combo.tricks or {}) do
@@ -336,10 +356,13 @@ local function sample_trail(t)
     next_trail = t + TRAIL_MS
     local s = C.skater_now()
     if not s then return end
-    table.insert(G.trail, {t = t, pos = s.position})
+    local okst, st = pcall(reskate.skater.state)
+    st = okst and type(st) == "string" and st or nil
+    table.insert(G.trail, {t = t, pos = s.position, st = st})
     if #G.trail > TRAIL_MAX then table.remove(G.trail, 1) end
     local c = G.combo
-    if c and not c.near and cfg.mode == "spot" and not G.setting and near_spot(s.position) then
+    -- gelb nur in einem Trick (Luft/Grind) am Spot, nicht schon beim Anfahren
+    if c and not c.near and cfg.mode == "spot" and not G.setting and st ~= "riding" and near_spot(s.position) then
         c.near = true
         G.fx.spot_on = t
     end
@@ -347,8 +370,41 @@ end
 
 -- Landung melden (trick_landed oder Anstieg des Zählers nach einem Trick); bestätigt wird sie im
 -- Tick, wenn LAND_CONFIRM_MS lang kein Sturz kam.
+-- Ist der eben gelandete Trick (Absprung t0 bis Landung t1) ein Spot oder nur Anfahrt?
+local function classify(t0, t1)
+    local pts = window(t0 - 100, t1)
+    if #pts == 0 then return false, "no path" end
+    local air = 0
+    for _, s in ipairs(pts) do
+        if s.st == "grinding" then return true, "grind" end
+        if s.st == "air" then air = air + TRAIL_MS end
+    end
+    if air >= SPOT_AIR_MS then return true, string.format("air %d ms", air) end
+    local g0, g1 = ground_at(pts[1].pos), ground_at(pts[#pts].pos)
+    if g0 and g1 and math.abs(g0.y - g1.y) >= SPOT_DROP_M then
+        return true, string.format("drop %.1f m", g0.y - g1.y)
+    end
+    local base = math.max(g0 and g0.y or -1e9, g1 and g1.y or -1e9)
+    if base > -1e8 then
+        local step = math.max(1, math.floor(#pts / 10))
+        for i = 2, #pts - 1, step do
+            local g = ground_at(pts[i].pos)
+            if g and g.y - base >= SPOT_OVER_M then return true, string.format("over %.1f m", g.y - base) end
+        end
+    end
+    return false, string.format("flat, air %d ms", air)
+end
+
 local function note_landing(t, name)
     if G.phase ~= "playing" then return end
+    if cfg.mode == "spot" then
+        local t0 = G.trick_t0 or (t - 800)
+        G.trick_t0 = nil
+        local c = combo_open(t0)
+        local spot, why = classify(t0, t)
+        reskate.log(string.format("Couch Contest: trick landed, %s (%s)", spot and "spot" or "approach", why))
+        if spot and not c.spot_t0 then c.spot_t0 = t0 end
+    end
     -- Trickname: aus trick_landed, sonst die Überschrift des Score-HUDs
     name = (name and name ~= "") and name or G.hud_trick
     local c = G.combo
@@ -377,6 +433,8 @@ local function track_line()
             return
         end
     end
+    if in_trick and not G.was_in_trick and not G.trick_t0 then G.trick_t0 = t end
+    G.was_in_trick = in_trick
     -- Zähler steigt, ohne dass ein Trick läuft: ein Trick ist gelandet
     if v > (G.prev_v or 0) + 0.5 and not in_trick then combo_open(t - 1000); note_landing(t) end
     G.prev_v = v
@@ -398,12 +456,10 @@ local function track_line()
         line_ended(t, timed_out and "timer" or "zero")
         G.line_quiet_at = nil
         local lost = G.line_lost
-        if G.setting then
-            if lost then C.reset_line(); return end           -- verlorene Kombo legt keinen Spot vor
-            bank(G.line_peak)
-            define_spot()
+        if cfg.mode == "spot" then
+            -- Spot Battle: gewertet wird bei der Landung; eine noch unbestätigte Landung abwarten
+            if G.landing and not lost then return end
             C.reset_line()
-            end_attempt("set")
             return
         end
         local counts = line_counts()
@@ -459,18 +515,27 @@ local function check_landing(t)
     if ok and type(st) == "string" and not ON_FEET[st] then return end   -- doch gestürzt / abgestiegen
     local c = combo_open(l.t)
     c.t1 = math.max(c.t1, l.t)
+    if not c.spot_t0 then return end          -- nur Anfahrt (kleiner Ollie, flach): weiterfahren
+    local t0, t1 = c.spot_t0 - 200, l.t + 150
     if G.setting then
         bank(G.line_peak)
-        define_spot()
+        define_spot(t0, t1)
         C.reset_line()
         end_attempt("set")
-    elseif c.near then
+        return
+    end
+    local hit = false
+    for _, s in ipairs(window(t0, t1)) do
+        if near_spot(s.pos) then hit = true; break end
+    end
+    if hit then
         reskate.log("Couch Contest: landed at the spot")
         bank(G.line_peak)
         C.reset_line()
         end_attempt("landed")
     else
         reskate.log("Couch Contest: landed away from the spot")
+        c.spot_t0 = nil
         G.fx.miss = t
     end
 end
@@ -481,6 +546,7 @@ end
 reskate.on("trick_started", function(e)
     -- erster Trick einer neuen Kombo: Beginn der Bahn
     if G.phase ~= "playing" then return end
+    G.trick_t0 = G.trick_t0 or C.now()
     local c = combo_open(C.now())
     if type(e) == "table" and e.at and cfg.mode == "spot" and not G.setting and not c.near and near_spot(e.at) then
         c.near = true
@@ -501,7 +567,7 @@ end)
 
 reskate.on("line_broken", function()
     if not cfg.enabled or G.phase ~= "playing" then return end
-    G.landing = nil
+    G.landing, G.trick_t0 = nil, nil
     -- Die Line ist weg: ihr Höchstwert zählt (standardmäßig) bis zum Bruch.
     if cfg.count_bailed and line_counts() then bank(G.line_peak) end
     G.line_lost = true

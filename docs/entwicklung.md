@@ -37,15 +37,23 @@ Deutsche Entwickler-Doku. Für Spieler: `README.md` (englisch). Ausbauplan: `PLA
     Tricknamen `G.spot_tricks`.
   - Vorlegen gestürzt, abgestiegen oder Zeit um: ohne Wertung noch einmal (`set_failed`). Gestanden: zählt
     als sein Versuch 1 (`set`). „Skip turn“ beim Vorlegen: zurück zur Spot-Wahl.
-  - Die anderen: Eine Kombo zählt, wenn eine ihrer Positionen (Aufzeichnung, `trick_started.at`,
-    `trick_landed.started_at/landed_at`) der Spot-Bahn auf `spot_radius` nahekommt (Menü „Spot size“,
-    Standard 3 m; `G.combo.near`). Sonst „MISSED THE SPOT“, der Versuch läuft weiter.
+  - Spot oder Anfahrt (`classify`, bei jeder Landung, Log „trick landed, spot/approach (...)“): Der Trick
+    von seinem Absprung (`trick_started` bzw. `in_trick` steigt) bis zur Landung ist ein Spot, wenn er
+    einen Grind enthielt (Zustand `grinding` in der Aufzeichnung), mindestens 1 s in der Luft war, der
+    Boden unter Absprung und Landung (Raycast) mindestens 0,6 m auseinanderliegt (Treppe, Gap, Ledge
+    hoch) oder unter der Bahn etwas mindestens 0,3 m höher lag als Absprung und Landung. Sonst Anfahrt
+    (kleiner Ollie/Flip, kleine Treppe): wird ignoriert, auch kein „daneben“.
+  - Die Spot-Bahn beginnt beim ersten Spot-Trick der Kombo (`combo.spot_t0` − 200 ms), nicht bei der
+    Anfahrt.
+  - Die anderen: Ein bestätigt gelandeter Spot-Trick zählt, wenn eine Position seiner Bahn der Spot-Bahn
+    auf 2,5 m nahekommt (`SPOT_NEAR_M`, automatisch, kein Menüpunkt mehr). Sonst „MISSED THE SPOT“, der
+    Versuch läuft weiter. Line-Ende und Sturz werten im Spot Battle nie (`line_counts`).
   - Zeit Standard 20 s (`spot_time`), beim Vorlegen mindestens 45 s.
   - Markierung dezent: feine, gestrichelte Linie 4 cm über den Raycast-Treffern, Querstriche an Anfang und
     Ende, Orange 55 %, gelb, sobald die laufende Kombo trifft; „SPOT“ klein nur vor dem Versuch. (Die
     Skater-Position ist Körpermitte: ein Ring an ihr schwebte auf Hüfthöhe, eine Linie an ihr störte.)
-  - Die anderen: ihr bestätigt gelandeter Trick zählt, wenn die Kombo bis dahin den Spot getroffen hat;
-    Wert = Line wie im HUD. Sonst „MISSED THE SPOT“, weiterfahren.
+  - Wert = Line wie im HUD. Gelb wird die Markierung nur, wenn man in einem Trick (nicht beim Anrollen)
+    am Spot ist.
 - Wertung beider Modi: der Line-Wert wie im HUD. ReSkates `score.current().line` ist **schon mit dem
   Multiplikator verrechnet** (`trick_watch.h`); bis 0.3.1 multiplizierte das Plugin ein zweites Mal. Menü
   „Multiplier“ aus rechnet ihn heraus.
@@ -61,9 +69,16 @@ Deutsche Entwickler-Doku. Für Spieler: `README.md` (englisch). Ausbauplan: `PLA
 
 - Select doppelt tippen: Menü. Einmal tippen geht (0,3 s verzögert) an die Karte, Halten an den
   Replay-Editor. Ist Couch Contest aus, schaltet der Doppeltipp es wieder an.
-- Menü ohne Battle: Start battle (nur A), Mode, Players, Rounds, Attempts, Spot size (Spot Battle), Time,
-  Player 1–8 (Namen über Bildschirmtastatur), Multiplier, Sound, Scoreboard, Frame rate, Last battle,
-  Turn off Couch Contest. Während eines Battles: Skip turn, End battle.
+- Menü ohne Battle, in Gruppen (Überschriften nicht wählbar, werden übersprungen):
+  - Start battle (nur A, größer)
+  - Battle: Mode, Rounds, Attempts, Time (5 s bis 5 min in 5-s-Schritten, Taste halten wiederholt)
+  - Players: bis zu 4, je Zeile der Name; A umbenennen (Bildschirmtastatur), X entfernen,
+    „+ Add player“ fügt einen hinzu und öffnet gleich die Tastatur
+  - Options: Multiplier, Sound, Scoreboard
+  - Last battle, How to play, Turn off
+- Während eines Battles: Skip turn, End battle, Options (Time, Sound, Scoreboard), How to play, Turn off.
+- Bildrate nur noch per Konsole (`contest fps`). Alte gespeicherte Zeiten (0 = ohne, krumme Werte) werden
+  beim Laden auf das 5-s-Raster gesetzt.
 - Strg+F5 öffnet das Menü. Konsole: `contest help`.
 
 ## Gestaltung
@@ -78,7 +93,7 @@ Deutsche Entwickler-Doku. Für Spieler: `README.md` (englisch). Ausbauplan: `PLA
 - Sturz/Zeitende: rote Bildschirmränder.
 - Menü im Stil des Pause-Menüs von skate.: links ein dunkler Verlauf (`d:gradient`, 760 px) statt eines
   Kastens, Titel „COUCH CONTEST“ (40), darunter Modus und Runde in Orange, Einträge in Großbuchstaben (24,
-  Zeile 38), Auswahl weiß mit gelbem Pinselstrich, Wert in einer Spalte bei x 470, ausgewählt gelb mit
+  Zeile 36), Werte in derselben Schrift und Höhe in einer Spalte bei x 430 (vorher saßen sie versetzt), Auswahl weiß mit gelbem Pinselstrich, ausgewählt gelb mit
   „<  >“. Scrollt mit der Auswahl. Seite „How to play“ im selben Stil (A/B zurück). Die
   Bildschirmtastatur behält ihren Kasten.
 - Sound: `python3 tools/make_sfx.py` (numpy, fester Zufallsstartwert, also reproduzierbar) erzeugt `go`,

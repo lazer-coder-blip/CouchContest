@@ -24,7 +24,13 @@ reskate = {
   -- wie ReSkate: line ist schon mit dem Multiplikator verrechnet
   score = {current = function() return {line = hud.line, multiplier = hud.multiplier, in_trick = hud.in_trick or false,
     timer = hud.timer or 0} end},
-  world = {raycast = function(a, b) raycasts = (raycasts or 0) + 1; return {x = a.x, y = 0, z = a.z} end},
+  -- Gelände: Treppe bei x 8..11 (oben 1 m hoch, |z| <= 3), sonst flach auf 0
+  world = {raycast = function(a, b)
+    raycasts = (raycasts or 0) + 1
+    local g = (a.x >= 8 and a.x < 11 and math.abs(a.z) <= 3) and 1 or 0
+    if g <= a.y and g >= b.y then return {x = a.x, y = g, z = a.z} end
+    return nil
+  end},
   marker = {events = function() local q = marker_queue; marker_queue = {}; return q, false end},
   input = {bind = function(a, k) binds[a] = k; return true end,
     pad_bits = function() return padbits end,
@@ -133,7 +139,7 @@ check(G.battle_done, "letztes Battle bleibt zum Ansehen")
 -- Spot Battle: Wählender setzt Startpunkt und legt den Spot mit seiner nächsten Kombo vor
 ---------------------------------------------------------------------------------------------------
 local function P3(x, y, z) return {x = x, y = y, z = z} end
-CFG.mode, CFG.attempts, CFG.spot_time, CFG.spot_radius = "spot", 1, 20, 3
+CFG.mode, CFG.attempts, CFG.spot_time = "spot", 1, 20
 pick = "low"
 cmds.contest({"start", "2", "1"})
 skpos = P3(0, 0, 0); set_marker()
@@ -144,37 +150,43 @@ bail()
 check(G.phase == "ready" and G.reason == "set_failed" and G.next_player == 1 and G.scores[1][1] == nil,
   "Vorlegen gestürzt: ohne Wertung noch einmal")
 go()
--- Trick abspielen: Start bei a, Landung bei b, Zähler danach v (inkl. Multiplikator)
-local function trick(a, b, v, mult, name)
-  skpos = a; hud.in_trick = true; fire("trick_started", {at = a}); tick(100)
-  skpos = P3((a.x + b.x) / 2, 1, (a.z + b.z) / 2); tick(100)
-  skpos = b; hud.in_trick = false; hud.line, hud.multiplier = v, mult or 1
+-- Trick abspielen: Start bei a, Landung bei b (Körpermitte, 0,9 m über dem Boden), Zähler danach v
+local function trick(a, b, v, mult, name, state)
+  skpos = a; hud.in_trick = true; skst = state or "air"; fire("trick_started", {at = a}); tick(100)
+  skpos = P3((a.x + b.x) / 2, math.max(a.y, b.y) + 0.6, (a.z + b.z) / 2); tick(100)
+  skpos = b; hud.in_trick = false; skst = "riding"; hud.line, hud.multiplier = v, mult or 1
   fire("trick_landed", {name = name or "Kickflip", started_at = a, landed_at = b}); tick(50)
 end
--- Ari: Kickflip über die Treppe (10 -> 12), steht ihn, fährt weg
-trick(P3(10, 0, 0), P3(12, 0, 0), 1800, 2, "Kickflip")
+-- Ari: erst ein kleiner Ollie auf flachem Boden (Anfahrt), dann Kickflip die Treppe runter
+trick(P3(3, 0.9, 0), P3(5, 0.9, 0), 300, 1, "Ollie"); tick(900)
+check(G.phase == "playing" and G.setting and not G.spot_path, "kleiner Ollie auf flachem Boden: nur Anfahrt, kein Spot")
+trick(P3(10, 1.9, 0), P3(12, 0.9, 0), 1800, 2, "Kickflip")
 check(G.phase == "playing", "direkt nach der Landung noch nicht gesetzt (Sturz abwarten)")
-tick(200); skpos = P3(25, 0, 0); tick(600)
+tick(200); skpos = P3(25, 0.9, 0); tick(600)
 check(G.phase == "ready" and G.reason == "set" and G.scores[1][1] == 1800 and G.next_player == 2,
-  "gestanden: Spot sofort gesetzt (ohne Line-Ende), zählt als Aris Versuch (1800)")
+  "Treppe runter gestanden: Spot sofort gesetzt, zählt als Aris Versuch (1800)")
 hud.line, hud.multiplier = 0, 1; tick(100)
-local maxx = 0
-for _, p in ipairs(G.spot_path or {}) do if p.x > maxx then maxx = p.x end end
-check(G.spot_path and #G.spot_path >= 2 and maxx <= 12 and G.spot_tricks and G.spot_tricks[1] == "Kickflip",
-  "Spot = Bahn des Tricks (x 10..12, ohne das Wegfahren), Trickname gemerkt -> " .. maxx)
-check(G.spot_ground and #G.spot_ground == #G.spot_path and G.spot_ground[1].y == 0,
-  "Hindernis per Raycast unter der Bahn gefunden")
+local minx, maxx = 99, 0
+for _, p in ipairs(G.spot_path or {}) do minx = math.min(minx, p.x); maxx = math.max(maxx, p.x) end
+check(G.spot_path and #G.spot_path >= 2 and minx >= 5 and maxx <= 12 and G.spot_tricks and G.spot_tricks[#G.spot_tricks] == "Kickflip",
+  "Spot = nur der Treppen-Trick (ohne Anfahrt und Wegfahren) -> " .. minx .. ".." .. maxx)
+local top = false
+for _, g in ipairs(G.spot_ground or {}) do if g.y == 1 then top = true end end
+check(G.spot_ground and #G.spot_ground == #G.spot_path and top, "Hindernis per Raycast unter der Bahn gefunden")
 go()
 rings = 0; draws(3)
 check(rings > 0, "Spot wird auf dem Hindernis markiert")
--- Max: Trick abseits zählt nicht, Versuch läuft weiter
-trick(P3(30, 0, 0), P3(32, 0, 0), 400, 1, "Ollie"); tick(800)
-check(G.phase == "playing" and G.attempt_best == 0 and G.fx.miss, "Trick abseits: zählt nicht, weiterfahren")
--- Max: Trick über dieselbe Treppe (seitlich versetzt), in derselben Kombo mit Multiplikator
-trick(P3(10.5, 0, 1.5), P3(12.5, 0, 1.5), 2100, 3, "Heelflip")
-check(G.combo and G.combo.near, "Trick trifft den Spot")
+-- Max: kleiner Ollie abseits = Anfahrt, kein "daneben"
+G.fx.miss = nil
+trick(P3(30, 0.9, 0), P3(32, 0.9, 0), 400, 1, "Ollie"); tick(800)
+check(G.phase == "playing" and G.attempt_best == 0 and not G.fx.miss, "kleiner Ollie abseits: Anfahrt, weiterfahren")
+-- Max: Grind abseits = Spot, aber der falsche
+trick(P3(40, 1.5, 0), P3(44, 0.9, 0), 900, 1, "50-50", "grinding"); tick(800)
+check(G.phase == "playing" and G.attempt_best == 0 and G.fx.miss, "Grind abseits: daneben, zählt nicht")
+-- Max: Trick über dieselbe Treppe (seitlich versetzt), mit Multiplikator
+trick(P3(10.5, 1.9, 1.5), P3(12.5, 0.9, 1.5), 2100, 3, "Heelflip")
 tick(800)
-check(G.phase == "over" and G.scores[2][1] == 2100, "gestanden am Spot: 2100 (inkl. x3), Max gewinnt")
+check(G.phase == "over" and G.scores[2][1] == 2100, "Treppe gestanden am Spot: 2100 (inkl. x3), Max gewinnt")
 hud.line, hud.multiplier = 0, 1; tick(100)
 press(0x1000); tick(1600); press(0x1000)
 check(G.phase == "idle", "A schließt das Ergebnis")
@@ -250,16 +262,31 @@ check(G.phase == "idle", "Start battle nur mit A")
 press(0x2); press(0x8)                    -- Mode: Line -> Spot
 check(CFG.mode == "spot", "Modus im Menü umgeschaltet")
 press(0x8); check(CFG.mode == "line", "und zurück")
-press(0x2); press(0x2); press(0x2); press(0x2); press(0x2)  -- runter zu "Player 1"
+press(0x2); press(0x2); press(0x2); press(0x2)  -- runter zu Spieler 1 (Überschriften übersprungen)
 press(0x1000)                             -- A: Tastatur
 check(MENU.kb ~= nil, "Bildschirmtastatur offen")
 press(0x1000); press(0x8); press(0x1000)  -- A, rechts, A -> "Ab"
 press(0x10)                               -- Start: fertig
 check(CFG.names[1] == "Ab", "Name per Controller gesetzt -> " .. tostring(CFG.names[1]))
+local np = CFG.players
+press(0x2); press(0x2)                    -- Spieler 2, "+ Add player"
+press(0x1000)
+check(CFG.players == np + 1 and MENU.kb and MENU.kb.player == np + 1, "+ Add player: neuer Spieler, Tastatur offen")
+press(0x2000)
+press(0x1)                                -- hoch zum neuen Spieler
+press(0x4000)                             -- X: entfernen
+check(CFG.players == np, "X entfernt den Spieler")
+MENU.focus = 6                            -- Time (Start, Battle, Mode, Rounds, Attempts, Time)
+CFG.time = 60
+local t0 = CFG.time
+press(0x8); press(0x8)
+check(CFG.time == math.min(300, t0 + 10), "Zeit in 5-s-Schritten -> " .. CFG.time)
+CFG.time = 300; press(0x8)
+check(CFG.time == 300, "höchstens 5 min")
 for i = 1, 40 do fire("draw", d) end      -- Menü zeichnen (mit Scrollen)
 local before_help = MENU.focus
 for i = 1, 30 do press(0x2) end           -- ganz nach unten (läuft im Kreis)
-MENU.focus = 0; press(0x1)                -- von oben nach oben: letzter Eintrag = How to play
+MENU.focus = 1; press(0x1); press(0x1)   -- von oben nach oben: Turn off, darüber How to play
 press(0x1000)
 check(MENU.help, "How to play öffnet")
 for i = 1, 5 do fire("draw", d) end

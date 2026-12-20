@@ -1,6 +1,6 @@
 {
   "name": "CouchContest",
-  "version_number": "0.4.0",
+  "version_number": "0.5.0",
   "website_url": "https://github.com/lazer-coder-blip/CouchContest",
   "description": "Local couch battles for ReSkate: several players share one controller. Line Battle and Spot Battle, the round winner picks the next spot, most points wins.",
   "dependencies": [],
